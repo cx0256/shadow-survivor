@@ -1,0 +1,66 @@
+-- Pixel patterns migrated from the original HTML prototype.
+return {
+HERO = { rows = {".......cc.......","......kkkk......",".....kMMMMk.....","....kMmmmmMk....","....kMvvvvMk....","....kMvvvvMk....","....kMmmmmMk....","...kkcccccckk...","..kccCccccCcck..","..kccCccccCcck..","..kccCccccCcck..","...kcccccccck...","....kcckkcck....","....kbbk.kbbk...","....kkkk.kkkk...","................"}, palette = {
+["k"]={21,16,14},
+["M"]={159,171,185},
+["m"]={77,87,99},
+["v"]={21,26,32},
+["c"]={184,52,44},
+["C"]={122,30,25},
+["b"]={51,41,31},
+}},
+HERO_B = { rows = {".......cc.......","......kkkk......",".....kMMMMk.....","....kMmmmmMk....","....kMvvvvMk....","....kMvvvvMk....","....kMmmmmMk....","...kkcccccckk...","..kccCccccCcck..","..kccCccccCcck..","..kccCccccCcck..","...kcccccccck...","....kcckkcck....","...kbbk...kbbk..","...kkkk...kkkk..","................"}, palette = {
+["k"]={21,16,14},
+["M"]={159,171,185},
+["m"]={77,87,99},
+["v"]={21,26,32},
+["c"]={184,52,44},
+["C"]={122,30,25},
+["b"]={51,41,31},
+}},
+SKEL = { rows = {"................",".....kkkkkk.....","....kwwwwwwk....","....kwewwewk....","....kwwwwwwk....",".....kwkkwk.....","......kwwk......","....kkwwwwkk....","...kwwWwwWwwk...","...kwWwwwwWwk...","...kwwWwwWwwk...","....kwwwwwwk....","....kwwkkwwk....","....kwk..kwk....","....kkk..kkk....","................"}, palette = {
+["k"]={20,17,16},
+["w"]={216,210,192},
+["W"]={143,136,122},
+["e"]={42,26,26},
+}},
+BAT = { rows = {"................",".kk..........kk.","kppk..kkkk..kppk","kpPpkkeeeekkpppk","kppppppppppppppk","kpppppkkkkpppppk",".kppk......kppk.","..kk........kk.."}, palette = {
+["k"]={26,16,24},
+["p"]={138,90,122},
+["P"]={77,49,69},
+["e"]={255,157,157},
+}},
+BAT_B = { rows = {"..kk........kk..",".kppk......kppk.","kppk..kkkk..kppk","kpPpkkeeeekkpppk","kppppppppppppppk","kpppppkkkkpppppk","kppk........kppk",".kk..........kk."}, palette = {
+["k"]={26,16,24},
+["p"]={138,90,122},
+["P"]={77,49,69},
+["e"]={255,157,157},
+}},
+MAGE = { rows = {"................","......kkkk......",".....kuuuuk.....","....kuUuuUuk....","....kuueeuuk....","....kuuuuuuk....","...kuuUUUUuuk...","..kuuUUUUUUuuk..","..kuuUUUUUUuuk..","..kuuUUUUUUuuk..","..kuuUUUUUUuuk..","...kuuUUUUuuk...","....kuuuuuuk....","....kkkkkkkk....","................","................"}, palette = {
+["k"]={20,16,30},
+["u"]={138,111,216},
+["U"]={74,56,120},
+["e"]={196,181,253},
+}},
+BRUTE = { rows = {"....................","....kkkkkkkkkkkk....","...kffffffffffffk...","..kffffffffffffffk..","..kffkkffffffkkffk..","..kfkeekffffkeekfk..","..kffkkffffffkkffk..","..kffffffffffffffk..","..kfffttttttttfffk..","..kfffttttttttfffk..","..kffffffffffffffk..",".kffffFffffffFffffk.",".kffffFffffffFffffk.","kfffffFffffffFfffffk","kfffffkkkkkkkkfffffk","kffkk..........kkffk",".kkk............kkk.","...................."}, palette = {
+["k"]={24,13,12},
+["f"]={176,70,63},
+["F"]={107,38,34},
+["t"]={232,216,200},
+["e"]={26,15,14},
+}},
+ZOMBIE = { rows = {"....................","....kkkkkkkkkkkk....","...kggggggggggggk...","..kggggggggggggggk..","..kggkkggggggkkggk..","..kgkeekggggkeekgk..","..kggkkggggggkkggk..","..kggggggggggggggk..","..kggttttttttttggk..","..kggttttttttttggk..","..kggggggggggggggk..",".kgggGggggggGggggk..",".kgggGggggggGggggk..","kggggkkkkkkkkgggggk.","kggkk........kkgggk.",".kkk..........kkkk..","...................."}, palette = {
+["k"]={20,29,18},
+["g"]={90,122,72},
+["G"]={58,82,48},
+["t"]={200,196,168},
+["e"]={26,30,20},
+}},
+ZOMBIE_B = { rows = {"....................","....kkkkkkkkkkkk....","...kggggggggggggk...","..kggggggggggggggk..","..kggkkggggggkkggk..","..kgkeekggggkeekgk..","..kggkkggggggkkggk..","..kggggggggggggggk..","..kggttttttttttggk..","..kggttttttttttggk..","..kggggggggggggggk..","..kggGggggggGggggk..","..kggGggggggGggggk..","..kggkkkkkkkkggggk..","..kkk........kkkkk..","....................","...................."}, palette = {
+["k"]={20,29,18},
+["g"]={90,122,72},
+["G"]={58,82,48},
+["t"]={200,196,168},
+["e"]={26,30,20},
+}},
+}
