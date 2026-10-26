@@ -28,6 +28,7 @@ local Feel=require "CombatFeel"
 ---@field Ignite fun(g: table): boolean
 ---@type RunDirectorAPI
 local Director=require "RunDirector"
+local Trials=require "CombatTrials"
 ---@class WeaponEvolutionsAPI
 ---@field Init fun(g: table)
 ---@field Status fun(g: table, kind: number): table
@@ -118,6 +119,8 @@ function Dungeon:Init(saved)
     Survival.Init(self)
     Feel.Init(self)
     Director.Init(self)
+    Trials.Init(self)
+    self.counterTime=0 self.counterRecovery=0 self.counterFlash=0 self.perfectDodges=0
     WeaponEvolutions.Init(self)
     self.player.xpNext=12
 end
@@ -293,7 +296,20 @@ end
 
 function Dungeon:Hurt(damage)
     local p=self.player
-    if self.state~="playing" or p.invuln>0 or p.dashTime>0 then return end
+    if self.state~="playing" then return end
+    -- A real attack must intersect the roll. Walking through ordinary damage
+    -- immunity or rolling through empty space never earns a counterattack.
+    if p.dashTime>0 or p.dashingThisFrame then
+        if not p.dashRewarded and self.counterRecovery<=0 and damage>0 then
+            p.dashRewarded=true
+            self.counterTime=2 self.counterRecovery=3 self.counterFlash=0.35
+            self.perfectDodges=self.perfectDodges+1
+            self:Float(p.x,p.y-52,"完美闪避 · 反击！",{121,245,206})
+            self:Effect(p.x,p.y,58,"counter")
+        end
+        return
+    end
+    if p.invuln>0 then return end
     local amount=math.max(1,math.floor(damage-p.def))
     p.hp=math.max(0,p.hp-amount)
     p.invuln=0.55 p.hit=0.24
@@ -365,6 +381,12 @@ function Dungeon:Attack(angle,slot)
     local w=slot or self.loadout[1]
     if not w then return end
     local stats=self:WeaponStats(w)
+    if self.counterTime>0 then
+        stats.damage=stats.damage*1.8
+        self.counterTime=0
+        self:Effect(p.x,p.y,72,"counter")
+        self:Float(p.x,p.y-42,"反击 ×1.8",{121,245,206})
+    end
     p.aim=angle w.angle=angle
     if w.kind==1 then
         Feel.Sword(self,w,angle,stats)
@@ -385,6 +407,7 @@ function Dungeon:Cast(skill)
         self:Effect(p.x,p.y,50,"heal")
     elseif skill=="dash" and p.dashCd<=0 then
         p.dashTime=0.17 p.dashCd=1.2 p.invuln=0.3
+        p.dashRewarded=false
     elseif skill=="whirl" and p.whirlCd<=0 then
         p.whirlCd=5 p.invuln=math.max(p.invuln,0.6)
         self:Effect(p.x,p.y,145,"whirl")
@@ -561,6 +584,9 @@ function Dungeon:Update(dt,mx,my)
     if self.state~="playing" then return end
     dt=math.min(dt,0.034)
     self.runTime=self.runTime+dt
+    self.counterTime=math.max(0,self.counterTime-dt)
+    self.counterRecovery=math.max(0,self.counterRecovery-dt)
+    self.counterFlash=math.max(0,self.counterFlash-dt)
     self.bannerTime=math.max(0,self.bannerTime-dt)
     local p=self.player
     local previousX,previousY=p.x,p.y
@@ -573,7 +599,8 @@ function Dungeon:Update(dt,mx,my)
         p.dashX=mx/moveLength p.dashY=my/moveLength
         p.aim=math.atan(my,mx) p.walk=p.walk+dt*10
     end
-    if p.dashTime>0 then
+    p.dashingThisFrame=p.dashTime>0
+    if p.dashingThisFrame then
         p.dashTime=math.max(0,p.dashTime-dt)
         self:Move(p,p.dashX*720*dt,p.dashY*720*dt)
     else self:Move(p,mx*p.speed*dt,my*p.speed*dt) end

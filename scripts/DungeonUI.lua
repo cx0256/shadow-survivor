@@ -2,6 +2,7 @@
 local UI=require "urhox-libs/UI"
 local T=require "DungeonTheme"
 local Screens=require "DungeonScreens"
+local Trials=require "CombatTrials"
 local HUD={}
 HUD.__index=HUD
 local C=T.C
@@ -23,6 +24,8 @@ function HUD:Init(game)
     self.stage=T.Label("",small and 12 or 15,C.paper)
     self.record=T.Label("",small and 10 or 12,C.muted)
     self.comboLabel=T.Label("",small and 10 or 12,C.gold)
+    self.objective=T.Label("",small and 10 or 12,C.jade)
+    self.objective:SetStyle({id="trial-hud",width="100%",maxWidth=small and 182 or 250})
     self.weaponLabel=T.Label("",10,C.muted)
     self.hint=T.Label("",11,C.muted)
     self.skillButtons={} self.slots={}
@@ -43,7 +46,7 @@ function HUD:Init(game)
         self.slots[i]={name=name,box=box} slots[#slots+1]=box
     end
     self.leftHUD=T.Panel({self.health,self.hp,self.level,self.xp},{id="health-hud",width=small and 140 or 215,padding=8,gap=3,borderColor={93,59,48,255}})
-    self.rightHUD=T.Panel({self.stage,self.record,self.comboLabel},{id="wave-hud",width=small and 200 or 268,padding=8,gap=3,borderColor={97,83,57,255}})
+    self.rightHUD=T.Panel({self.stage,self.record,self.comboLabel,self.objective},{id="wave-hud",width=small and 200 or 268,padding=8,gap=3,borderColor={97,83,57,255}})
     self.top=UI.Panel{position="absolute",top=8,left=8,right=8,flexDirection="row",justifyContent="space-between",alignItems="flex-start",gap=6,
         pointerEvents="box-none",children={self.leftHUD,self.rightHUD}}
     self.bottom=UI.Panel{position="absolute",bottom=8,left=8,right=8,alignItems="center",gap=4,pointerEvents="box-none",children={
@@ -125,7 +128,9 @@ function HUD:Update()
     local energy=g.overdriveTime>0 and string.format("◆ 狂热 %.1fs",g.overdriveTime)
         or burstReady and "◆ E 引燃就绪" or ("引燃 "..g.frenzyCharge.." / 8")
     for _,e in ipairs(g.enemies) do if e.bounty and not e.dead then energy=energy.."  ·  夺宝 "..math.ceil(e.escapeTime).."s" break end end
+    if (g.counterTime or 0)>0 then energy=energy..string.format("\n反击就绪 ×1.8 · %.1fs",g.counterTime) end
     self.comboLabel:SetText(energy) self.comboLabel:SetFontColor((burstReady or g.overdriveTime>0) and C.gold or C.muted)
+    self.objective:SetText(Trials.Status(g))
     self.muteButton:SetText(g.soundMuted and "开声音" or "静音")
     local recipes={}
     local slashProgress=g.weaponEvolutionProgress and g.weaponEvolutionProgress[1] or 0

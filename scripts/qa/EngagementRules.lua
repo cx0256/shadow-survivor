@@ -127,7 +127,7 @@ DungeonApp.onReady=function()
         and g.gold==bank and g.loadout[1].tier==2,"shop claim grants and fuses the starter without charging gold")
     check(not g:ClaimForge() and g.forgeClaimed==claimed+1,"empty voucher balance cannot repeat shop claim")
     -- A second bona fide treasure pickup supplies the full-inventory fixture.
-    g:BeginWave() g.enemies={}
+    g:BeginWave() enterShop(g) g:BeginWave() g.enemies={}
     g.waveTime=g.waveDuration-6 Director.Frame(g,0)
     bounty=nil
     for _,e in ipairs(g.enemies) do if e.bounty then bounty=e break end end

@@ -25,6 +25,7 @@ local Survival={}
 local Builds=require "Builds"
 ---@type RunDirectorAPI
 local Director=require "RunDirector"
+local Trials=require "CombatTrials"
 Survival.Durations={20,25,30,35,40,45,50,60}
 -- Rotate through an encounter deck rather than rolling the same fodder type
 -- several times in a row. Later waves mix enemies with different jobs:
@@ -114,6 +115,8 @@ function Survival.BeginWave(g)
     g.state="playing"
     g.enemies={} g.shots={} g.hazards={} g.drops={} g.effects={} g.floats={}
     g.melee={} g.particles={} g.combo=0 g.comboTime=0 g.shake=0 g.hitPulse=0
+    g.counterTime=0 g.counterRecovery=0 g.counterFlash=0
+    g.player.dashTime=0 g.player.dashingThisFrame=false g.player.dashRewarded=false
     for _,w in ipairs(g.loadout) do w.swing=false end
     g.spawnTimer=0.4
     g.spawnIndex=math.random(#SPAWN_DECKS[g.wave])-1
@@ -124,6 +127,7 @@ function Survival.BeginWave(g)
     for i,w in ipairs(g.loadout) do w.cd=(i-1)*0.08 end
     g:Banner("第 "..g.wave.." / 8 波 · 生存 "..g.waveDuration.." 秒")
     Director.BeginWave(g)
+    Trials.BeginWave(g)
     if g.wave==4 then
         g:SpawnEnemy("zombie",480,155,true).born=-0.25
         g:Banner("精英来袭 · 留意远程敌人")
@@ -171,6 +175,7 @@ function Survival.Pickup(g,item)
         g:AddGold(item.value)
         g.waveIncome=g.waveIncome+item.value
         g:GainXp(item.xp)
+        if item.treasure then Trials.CompletedBounty(g,item) end
     end
 end
 
@@ -232,6 +237,7 @@ function Survival.EndWave(g)
     if not g.waveActive or g.state~="playing" then return end
     g.waveActive=false
     g.overdriveTime=0 g.frenzyCharge=0
+    g.counterTime=0 g.counterFlash=0
     -- A special treasure must be reached before the bell; ordinary materials
     -- still sweep automatically so routine collection does not become busywork.
     for _,item in ipairs(g.drops) do
@@ -322,6 +328,7 @@ function Survival.Frame(g,dt)
         end
         if d<22 then Survival.Pickup(g,item) table.remove(g.drops,i) end
     end
+    Trials.Frame(g,dt)
     if g.waveTime<=0 or (g.wave==8 and g.bossKilled) then Survival.EndWave(g) end
 end
 

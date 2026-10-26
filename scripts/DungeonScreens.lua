@@ -32,8 +32,8 @@ function Screens.Title(hud)
     local intro={T.Label("S H A D O W   /   S U R V I V O R S",10,C.gold),
         T.Label("暗影幸存者",compact and 30 or 34,C.paper),T.Rule(C.gold),
         T.Label("带着你的武器，\n签下最后一份生存契约。",15,C.muted),
-        T.Row({T.Badge("8 波生存"),T.Badge("6 武器槽"),T.Badge("5–8 分钟")},{flexWrap="wrap"}),
-        T.Label("击杀蓄能，按 E 引燃密集敌群\n武器 + 遗物 + 夺宝券，凑出本局进化\n追击夺宝，拾箱后选择进化或免费武器",12,C.muted),
+        T.Row({T.Badge("8 波生存"),T.Badge("6 武器槽"),T.Badge("主动闯关")},{flexWrap="wrap"}),
+        T.Label("单数波追宝，双数波进入光圈封印裂隙\n完成目标开捷径：提前撤离，或留下刷材料\n翻滚躲过攻击，下一击获得 1.8 倍反击\n武器 + 遗物 + 锻造券，凑出本局进化",12,C.muted),
         T.Label("最高第 "..g.save.bestWave.." 波  ·  胜利 "..g.save.clears.." 局",12,C.gold)}
     if compact then table.remove(intro,4) end
     ---@type Widget[]
@@ -153,7 +153,7 @@ function Screens.Shop(hud)
             g.autoFuse=not g.autoFuse g.shopRevision=g.shopRevision+1
         end,"100%","fusion-mode"),
         T.Label("同类同阶合成：两把总基础输出 +10%\n弓合成同时提高射速\n保留共鸣，释放 1 槽；至少保留一把武器",11,C.muted),
-        T.Label("夺宝：实战中拾起宝箱获得锻造券\n波末不会收取宝箱，记得及时靠近拾取",11,C.muted)}
+        T.Label("锻造券：拾取宝箱或完成裂隙封印\n宝箱不会在波末收取；撤离前记得拾取",11,C.muted)}
     if g.forgeVouchers>0 then
         ---@type Widget[]
         local forge={T.Label("夺宝锻造券 ×"..g.forgeVouchers,14,C.gold),
@@ -217,6 +217,7 @@ function Screens.Pause(hud)
     local recipes=unlockedRecipes(g)
     return {T.Panel({T.Label("时间停在这里，阴影也会等待。",20,C.paper),
         T.Label("WASD / 方向键：移动    空格：翻滚\nJ：旋风    K：剑气    F：药水\nE：击杀蓄能后引燃，留给密集敌群\n1 / 2 / 3：选择奖励    Enter：开始下一波",14,C.muted),
+        T.Label("翻滚躲过实际攻击后，2 秒内的下一次武器攻击获得 1.8 倍伤害。\n单数波追宝；第 2 / 4 / 6 波进入光圈，累计站稳 2.6 秒封印裂隙。\n完成目标会开启捷径：先离开光圈，再返回停留 0.6 秒即可结束本波。\n也可以留在战场继续收集材料；撤离时未拾取的宝箱会消失。",13,C.jade),
         T.Label("本局武器进化\n"..(#recipes>0 and table.concat(recipes," / ") or "尚未激活；在商店查看配方进度"),13,#recipes>0 and C.jade or C.muted),
         T.Rule(),T.Label("触屏：战场左下拖动移动，底部按钮施放技能。",13,C.muted),
         T.Button(g.soundMuted and "开启音效  [M]" or "关闭音效  [M]",function()
@@ -248,6 +249,7 @@ function Screens.Result(hud)
     return {T.Row(stats,{flexWrap="wrap",alignItems="stretch"}),
         T.Panel({section("01","本局武装 · "..Builds.Roles[g.role].name),T.Row(weapons,{flexWrap="wrap"}),
             T.Label("狂热 "..g.burstCount.." 次 · 夺宝 "..g.bountyKills.." 次",13,C.muted),
+            T.Label("完成目标 "..(g.trialWins or 0).." 次 · 精准闪避 "..(g.perfectDodges or 0).." 次 · 捷径节省 "..math.floor(g.trialTimeSaved or 0).." 秒",13,C.jade),
             T.Rule(),T.Label("本局进化核心",14,C.paper),T.Row(recipeBadges,{flexWrap="wrap"}),
             T.Rule(),T.Label("收集的遗物",14,C.paper),T.Row(items,{flexWrap="wrap"})},{padding=18,gap=13})},
         {T.Button("返回契约选择",function() g.state="title" end,210,"back-title"),
