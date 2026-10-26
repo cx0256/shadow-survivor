@@ -9,9 +9,7 @@ DungeonApp.onReady=function()
     local g=Dungeon.New({}) g:SetWeapon(rawget(_G,"DungeonBalanceStarter") or 2) g:Start()
     local frames=0
     while g.state~="dead" and g.state~="win" and frames<10000 do
-        if g.state=="evolution" then
-            g:ChooseEvolution(g.forms.signature==0 and 1 or g.forms.orbit==0 and 2 or 3)
-        elseif g.state=="talent" then
+        if g.state=="talent" then
             local choice=1
             for i,t in ipairs(g.choices) do if t.stat=="atk" or t.stat=="haste" then choice=i break end end
             g:ChooseTalent(choice)
@@ -55,8 +53,7 @@ DungeonApp.onReady=function()
     local idle=Dungeon.New({}) idle:SetWeapon(2) idle:Start()
     local idleFrames=0
     while idle.state~="dead" and idle.state~="win" and idleFrames<10000 do
-        if idle.state=="evolution" then idle:ChooseEvolution(1)
-        elseif idle.state=="talent" then idle:ChooseTalent(1)
+        if idle.state=="talent" then idle:ChooseTalent(1)
         elseif idle.state=="shop" then idle:BeginWave()
         else idle:Update(0.034,0,0) idleFrames=idleFrames+1 end
     end

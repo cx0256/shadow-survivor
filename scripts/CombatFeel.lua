@@ -29,7 +29,7 @@ function Feel.Hit(g,e,crit,source)
     if source then sx=source.x sy=source.y force=source.knockback or force end
     local dx,dy=e.x-sx,e.y-sy
     local len=math.max(1,math.sqrt(dx*dx+dy*dy))
-    local resistance=e.kind=="boss" and 0.12 or e.elite and 0.4 or 1
+    local resistance=e.kind=="boss" and 0.12 or e.elite and 0.4 or e.kind=="zombie" and 0.45 or 1
     e.kickX=e.kickX+dx/len*force*resistance*9
     e.kickY=e.kickY+dy/len*force*resistance*9
     e.stagger=math.max(e.stagger,e.kind=="boss" and 0 or 0.065)

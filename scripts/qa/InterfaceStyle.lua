@@ -43,12 +43,45 @@ DungeonApp.onReady=function()
             print("[UILayoutBatch] "..cjson.encode({name=name,w=UI.GetWidth(),h=UI.GetHeight(),offset=offset,widgets=batch}))
         end
     end
+    local function alignedActions(cardPrefix,actionPrefix,count,inset)
+        local cards,actions={},{}
+        for i=1,count do
+            local card=hud.root:FindById(cardPrefix..i)
+            local action=hud.root:FindById(actionPrefix..i)
+            check(card~=nil and action~=nil,"choice card and action exist")
+            local c=card:GetAbsoluteLayoutForHitTest()
+            local a=action:GetAbsoluteLayoutForHitTest()
+            check(a.h>=41 and a.h<=43,"choice actions retain a consistent touch height")
+            check(a.x>=c.x and a.x+a.w<=c.x+c.w+1,"choice action fits its card width")
+            check(math.abs(c.y+c.h-a.y-a.h-inset)<=2,"choice action anchors to card bottom")
+            for _,child in ipairs(card:GetChildren()) do
+                if child.props.position~="absolute" then
+                    local r=child:GetAbsoluteLayoutForHitTest()
+                    check(r.y+r.h<=a.y-3,"choice content does not overlap its action")
+                end
+            end
+            cards[i]=c actions[i]=a
+            for j=1,i-1 do
+                if math.abs(cards[j].y-c.y)<2 then
+                    check(math.abs(actions[j].y-a.y)<2,"actions in the same row align")
+                    check(math.abs(cards[j].h-c.h)<2,"cards in the same row have equal height")
+                end
+            end
+        end
+        if UI.GetWidth()>=760 then
+            check(math.abs(cards[1].y-cards[2].y)<2 and cards[2].x>cards[1].x,
+                "wide choices share a horizontal row")
+        elseif UI.GetWidth()<620 then
+            check(cards[2].y>=cards[1].y+cards[1].h,"compact choices stack without overlap")
+        end
+    end
     snapshot("title","start")
+    alignedActions("starter-card-","starter-",3,10)
     g:Start()
     g.loadout={{kind=1,tier=4,cd=0,angle=0},{kind=2,tier=2,cd=0,angle=0},{kind=3,tier=3,cd=0,angle=0},
         {kind=1,tier=2,cd=0,angle=0},{kind=2,tier=1,cd=0,angle=0},{kind=3,tier=1,cd=0,angle=0}}
     g.player.hp=21 g.player.level=12 g.gold=12345 g.kills=1481 g.overdriveTime=3.5
-    g.forms={signature=1,orbit=2,blast=1} g.combo=24
+    g.combo=24
     snapshot("combat")
     local a=hud.leftHUD:GetAbsoluteLayoutForHitTest() local b=hud.rightHUD:GetAbsoluteLayoutForHitTest()
     check(a.x+a.w<=b.x+1,"combat HUD clusters never overlap")
@@ -68,6 +101,7 @@ DungeonApp.onReady=function()
         {type="item",item={name="远古风暴之心",desc="用生命换取高额攻速：这是较长说明的换行检查"},cost=12399,sold=false,locked=false}}
     g.shopRevision=g.shopRevision+1
     snapshot("shop","next-wave")
+    alignedActions("shop-card-","buy-",4,12)
     check(hud.root:FindById("buy-2").props.disabled,"sold card is visibly disabled")
     check(hud.root:FindById("lock-2").props.disabled,"sold card cannot be locked")
     g.forgeVouchers=2
@@ -81,11 +115,11 @@ DungeonApp.onReady=function()
     check(g.weaponEvolutions[2] and hud.root:FindById("recipe-evolve-2").props.disabled,"recipe activation refreshes visible state")
     check(hud.root:FindById("recipe-evolve-1").props.disabled and hud.root:FindById("recipe-evolve-3").props.disabled,
         "other recipe choices visibly lock after the run core is selected")
-    g.pendingEvolutions=1 g.state="shop" g:PresentEvolution()
-    snapshot("evolution","evolution-1")
     g.state="talent" g.pendingLevels=2
     g.choices={{name="锋锐",desc="攻击力 +5"},{name="汲取",desc="造成伤害的5%回复生命"},{name="坚韧",desc="生命上限 +28，并回复28点"}}
     snapshot("talent","talent-1")
+    alignedActions("talent-card-","talent-",3,18)
+    check(hud.root:FindById("evolution-1")==nil,"removed contract action never appears")
     g.state="paused" snapshot("pause","resume")
     g.items={"火种","火种","玻璃之心","磨刀石","血色契约"}
     g.state="win" snapshot("victory","restart")

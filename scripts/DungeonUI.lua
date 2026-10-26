@@ -71,10 +71,10 @@ function HUD:BuildModal()
         local r=g.lastWave
         title="余烬补给" kicker="SUPPLY / 第 "..g.wave.." 波完成"
         subtitle="击杀 "..r.kills.." · 材料 +"..r.materials.." · 利息 +"..r.interest.." · 收获 +"..r.harvest
-    elseif g.state=="evolution" or g.state=="talent" then
+    elseif g.state=="talent" then
         body,footer=Screens.Reward(self)
-        title=g.state=="evolution" and "契印觉醒" or "战利天赋"
-        kicker=g.state=="evolution" and "AWAKENING / 选择攻击形态" or "GROWTH / 选择本局成长"
+        title="战利强化"
+        kicker="GROWTH / 选择属性强化"
         subtitle="战斗已暂停 · 选择后生效 · 按 1 / 2 / 3"
     elseif g.state=="paused" then
         body,footer=Screens.Pause(self)
@@ -127,16 +127,12 @@ function HUD:Update()
     for _,e in ipairs(g.enemies) do if e.bounty and not e.dead then energy=energy.."  ·  夺宝 "..math.ceil(e.escapeTime).."s" break end end
     self.comboLabel:SetText(energy) self.comboLabel:SetFontColor((burstReady or g.overdriveTime>0) and C.gold or C.muted)
     self.muteButton:SetText(g.soundMuted and "开声音" or "静音")
-    local sets={}
-    if g.forms.signature>0 then sets[#sets+1]="觉醒"..g.forms.signature end
-    if g.forms.orbit>0 then sets[#sets+1]="环刃"..g.forms.orbit end
-    if g.forms.blast>0 then sets[#sets+1]="连爆"..g.forms.blast end
     local recipes={}
     local slashProgress=g.weaponEvolutionProgress and g.weaponEvolutionProgress[1] or 0
     for kind,name in ipairs({"回斩"..math.floor(slashProgress).."/3","追魂","蔓延"}) do
         if g.weaponEvolutions[kind] and g:RecipeStatus(kind).tier>0 then recipes[#recipes+1]=name end
     end
-    self.weaponLabel:SetText(#recipes>0 and table.concat(recipes," / ") or #sets>0 and table.concat(sets," / ") or (#g.loadout.." / 6"))
+    self.weaponLabel:SetText(#recipes>0 and table.concat(recipes," / ") or (#g.loadout.." / 6"))
     self.weaponLabel:SetFontColor(#recipes>0 and C.jade or C.muted)
     self.weaponLabel:SetStyle({maxWidth=compact and 112 or 240})
     for i,slot in ipairs(self.slots) do

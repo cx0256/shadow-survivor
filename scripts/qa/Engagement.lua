@@ -183,14 +183,6 @@ local function shop(g,t,enableRecipes)
     assert(g:BeginWave(),"engagement shop must begin next wave")
 end
 
-local function evolution(g)
-    local choice=1
-    if g.forms.signature==0 then choice=1
-    elseif g.forms.orbit==0 then choice=2
-    elseif g.forms.blast==0 then choice=3 end
-    assert(g:ChooseEvolution(choice),"engagement evolution choice must succeed")
-end
-
 local function talent(g)
     local choice=1
     for i,t in ipairs(g.choices) do
@@ -233,17 +225,13 @@ DungeonApp.onReady=function()
             local g=Dungeon.New({})
             g:SetWeapon(starter) g.role=role g:Start()
             local t={seed=seed,strategy=strategy,starter=starter,role=role,
-                damageTaken=0,potions=0,skillsCast=0,forgeClaimed=0,firstKillAt=-1,firstEvolutionAt=-1}
+                damageTaken=0,potions=0,skillsCast=0,forgeClaimed=0,firstKillAt=-1}
             t.comparison=strategy=="adaptive" and "movement+E+J+K+F+dash"
                 or strategy=="eager" and "circle+E" or "circle"
             local frames,menus=0,0
             while g.state~="dead" and g.state~="win" and frames<maxFrames do
                 invariant(g)
-                if g.state=="evolution" then
-                    evolution(g)
-                    if t.firstEvolutionAt<0 then t.firstEvolutionAt=g.runTime end
-                    menus=menus+1
-                elseif g.state=="talent" then talent(g) menus=menus+1
+                if g.state=="talent" then talent(g) menus=menus+1
                 elseif g.state=="shop" then shop(g,t,config.recipes~=false) menus=menus+1
                 elseif g.state=="playing" then
                     local dx,dy
@@ -269,8 +257,7 @@ DungeonApp.onReady=function()
             t.bountyKills=g.bountyKills t.burstCount=g.burstCount
             t.burstImmediateKills=g.burstImmediateKills or 0
             t.frames=frames t.weapons=#g.loadout t.items=#g.items t.potionsRemaining=g.player.potions
-            t.evolutionCount=g.evolutionCount t.materials=g.earnedGold
-            t.forms={signature=g.forms.signature,orbit=g.forms.orbit,blast=g.forms.blast}
+            t.materials=g.earnedGold
             t.maxWeaponTier=0
             for _,w in ipairs(g.loadout) do t.maxWeaponTier=math.max(t.maxWeaponTier,w.tier) end
             t.recipesEnabled=config.recipes~=false

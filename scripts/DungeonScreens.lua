@@ -50,11 +50,12 @@ function Screens.Title(hud)
     local weaponCards={}
     for i,w in ipairs(Dungeon.Weapons) do
         local index=i
-        weaponCards[#weaponCards+1]=T.Panel({
+        local select=T.Button(g.starter==i and "◆ 已装备" or ("选用  ["..i.."]"),function() g:SetWeapon(index) hud.lastState="" end,"100%","starter-"..i)
+        weaponCards[#weaponCards+1]=T.ActionCard({
             T.Badge("0"..i,T.Weapon[i]),T.Label(w.name,16,T.Weapon[i]),
-            T.Label(w.detail,12,C.muted),UI.Panel{flexGrow=1,minHeight=3},
-            T.Button(g.starter==i and "◆ 已装备" or ("选用  ["..i.."]"),function() g:SetWeapon(index) hud.lastState="" end,"100%","starter-"..i)
-        },{width=compact and "100%" or "31%",flexGrow=1,padding=10,gap=8,borderColor=g.starter==i and T.Weapon[i] or C.line})
+            T.Label(w.detail,12,C.muted)
+        },select,{id="starter-card-"..i,width=compact and "100%" or "31%",height=compact and 172 or 210,
+            flexGrow=1,flexShrink=0,padding=10,gap=8,borderColor=g.starter==i and T.Weapon[i] or C.line})
     end
     choices[#choices+1]=T.Row(weaponCards,{width="100%",flexWrap="wrap",alignItems="stretch",gap=7})
     local body=T.Row({T.Panel(intro,{width=compact and "100%" or "36%",borderColor=C.gold,padding=compact and 14 or 22}),
@@ -131,14 +132,15 @@ function Screens.Shop(hud)
         buy:SetDisabled(offer.sold)
         local lock=T.Button(offer.locked and "◆ 锁定" or "锁定",function() g:LockOffer(index) end,"28%","lock-"..i)
         lock:SetDisabled(offer.sold)
-        cards[#cards+1]=T.Panel({
+        cards[#cards+1]=T.ActionCard({
             T.Row({T.Label(weapon and ("武器 / "..T.Tiers[offer.tier]) or "遗物 / 道具",10,accent),
                 T.Label(offer.sold and "SOLD" or offer.locked and "保留至下波" or (offer.cost.." 材料"),11,offer.locked and C.gold or C.muted)},
                 {justifyContent="space-between"}),
             T.Label(title,18,offer.sold and C.muted or C.paper),T.Label(detail,12,C.muted),
-            T.Rule(accent),T.Label(statsLine,12,accent),T.Label(outcome,11,C.muted),
-            T.Row({buy,lock},{justifyContent="space-between"})
-        },{width=narrow and "100%" or "48%",flexGrow=1,padding=12,gap=8,borderColor=offer.locked and C.gold or C.line,
+            T.Rule(accent),T.Label(statsLine,12,accent),T.Label(outcome,11,C.muted)
+        },T.Row({buy,lock},{justifyContent="space-between"}),
+        {id="shop-card-"..i,width=narrow and "100%" or "48%",minHeight=narrow and 242 or 270,
+            flexGrow=1,padding=12,gap=8,borderColor=offer.locked and C.gold or C.line,
             opacity=offer.sold and 0.55 or 1})
     end
     local stock={section("02","本波补给"),T.Row(cards,{flexWrap="wrap",alignItems="stretch"}),
@@ -195,26 +197,18 @@ end
 ---@param hud table
 function Screens.Reward(hud)
     local g=hud.game
-    local evolution=g.state=="evolution"
-    local choices=evolution and g.evolutionChoices or g.choices
     local cards={}
-    for i,choice in ipairs(choices) do
+    for i,choice in ipairs(g.choices) do
         local index=i
-        local rank=evolution and g.forms[choice.id] or 0
-        local c=evolution and (i==1 and C.gold or i==2 and C.blue or C.red) or C.jade
-        local desc=choice.desc
-        if rank>0 then desc=choice.id=="orbit" and "增加环刃数量与接触伤害" or choice.id=="blast" and "扩大爆炸范围，提升爆炸伤害"
-            or (({"强化初始铁剑的剑气","增加初始长弓的箭矢","增加初始法杖的连爆次数"})[g.starter].."；只作用于该武器种类") end
-        cards[#cards+1]=T.Panel({T.Label("0"..i.."  /  "..(evolution and "契印" or "天赋"),11,c),
-            T.Label(choice.name,22,C.paper),T.Rule(c),T.Label(desc,14,C.muted),
-            T.Label(evolution and (rank>0 and ("阶位 "..rank.." → "..(rank+1)) or "全新攻击形态") or "本局永久生效",11,c),
-            T.Button("选择此契印  ["..i.."]",function()
-                if evolution then g:ChooseEvolution(index) else g:ChooseTalent(index) end
-            end,"100%",evolution and ("evolution-"..i) or ("talent-"..i),"primary")
-        },{width=UI.GetWidth()>=850 and "31%" or "100%",flexGrow=1,padding=18,gap=13,borderColor=c})
+        local choose=T.Button("选择此强化  ["..i.."]",function() g:ChooseTalent(index) end,"100%","talent-"..i,"primary")
+        cards[#cards+1]=T.ActionCard({T.Label("0"..i.."  /  属性强化",11,C.jade),
+            T.Label(choice.name,22,C.paper),T.Rule(C.jade),T.Label(choice.desc,14,C.muted),
+            T.Label("本局永久生效",11,C.jade)
+        },choose,{id="talent-card-"..i,width=UI.GetWidth()>=850 and "31%" or "100%",minHeight=246,
+            flexGrow=1,padding=18,gap=13,borderColor=C.jade})
     end
     return {T.Row(cards,{flexWrap="wrap",alignItems="stretch"})},
-        {T.Label(evolution and "重复选择可强化同一形态，也可组合不同契印" or ("剩余 "..g.pendingLevels.." 次升级选择"),12,C.muted)}
+        {T.Label("剩余 "..g.pendingLevels.." 次升级选择",12,C.muted)}
 end
 
 ---@param hud table
@@ -253,7 +247,7 @@ function Screens.Result(hud)
     if #recipeBadges==0 then recipeBadges[1]=T.Label("尚未激活配方进化",12,C.muted) end
     return {T.Row(stats,{flexWrap="wrap",alignItems="stretch"}),
         T.Panel({section("01","本局武装 · "..Builds.Roles[g.role].name),T.Row(weapons,{flexWrap="wrap"}),
-            T.Label("觉醒 "..g.evolutionCount.." 次 · 狂热 "..g.burstCount.." 次 · 夺宝 "..g.bountyKills.." 次",13,C.muted),
+            T.Label("狂热 "..g.burstCount.." 次 · 夺宝 "..g.bountyKills.." 次",13,C.muted),
             T.Rule(),T.Label("本局进化核心",14,C.paper),T.Row(recipeBadges,{flexWrap="wrap"}),
             T.Rule(),T.Label("收集的遗物",14,C.paper),T.Row(items,{flexWrap="wrap"})},{padding=18,gap=13})},
         {T.Button("返回契约选择",function() g.state="title" end,210,"back-title"),

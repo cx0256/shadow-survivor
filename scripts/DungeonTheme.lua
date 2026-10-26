@@ -38,6 +38,18 @@ function T.Panel(children,props)
     return UI.Panel(props)
 end
 
+-- Keep actions on the same baseline even when neighboring descriptions wrap.
+-- Reserve the footer in normal flow; its absolute position is relative to the
+-- stretched card, rather than relying on a spacer with an auto-sized parent.
+function T.ActionCard(children,action,props)
+    props=props or {}
+    local inset=props.padding or 12
+    props.paddingBottom=inset+42+(props.gap or 8)
+    children[#children+1]=UI.Panel{position="absolute",left=inset,right=inset,bottom=inset,
+        height=42,flexShrink=0,children={action}}
+    return T.Panel(children,props)
+end
+
 function T.Row(children,props)
     props=props or {}
     props.children=children props.flexDirection="row" props.gap=props.gap or 8

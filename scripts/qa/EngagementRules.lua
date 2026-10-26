@@ -28,8 +28,8 @@ DungeonApp.onReady=function()
     local function enterShop(g)
         g.waveTime=0.001 g:Update(0.02,0,0)
         local menuSteps=0
-        while g.state=="talent" or g.state=="evolution" do
-            if g.state=="evolution" then g:ChooseEvolution(1) else g:ChooseTalent(1) end
+        while g.state=="talent" do
+            g:ChooseTalent(1)
             menuSteps=menuSteps+1 assert(menuSteps<100,"test shop menu must terminate")
         end
         assert(g.state=="shop","test fixture reaches real wave-end shop")
@@ -176,31 +176,20 @@ DungeonApp.onReady=function()
     check(ordinary.collected and unswept.lastWave.materials==5 and unswept.player.xp==2,
         "wave bell continues collecting ordinary material rewards and their XP")
 
-    -- Unlock through the actual XP/evolution path, then attack with every kind.
-    -- Staff signature is observed at the actual fireball collision / echo path.
+    -- XP opens only one ordinary growth choice at the wave boundary.
     for starter=1,3 do
         g=game(starter) g.player.x=400 g.player.y=250
-        g:GainXp(12) g:PresentEvolution()
-        check(g.state=="evolution" and g:ChooseEvolution(1) and g.forms.signature==1,
-            "starter "..starter.." signature unlocks through the evolution choice")
+        g:GainXp(12)
+        check(g.state=="playing" and g.pendingLevels==1,"XP never interrupts combat with a contract screen")
+        enterShop(g)
+        check(g.state=="shop" and g.pendingLevels==0,"one attribute choice returns directly to shop")
         for kind=1,3 do
-            g.shots={} g.melee={} g.echoes={} g.enemies={}
+            g.shots={} g.melee={} g.enemies={}
             local w=weapon(kind,1)
             g:Attack(0,w)
-            local expected=kind==1 and (starter==1 and 1 or 0)
-                or kind==2 and (starter==2 and 3 or 1) or 1
-            check(#g.shots==expected,
-                "starter "..starter.." signature extra projectiles affect only matching kind "..kind)
-            if kind==1 then
-                local targetRange=g:WeaponStats(w).targetRange
-                check(close(targetRange,starter==1 and 330 or Dungeon.Weapons[1].range),
-                    "long sword targeting belongs only to sword starter signature")
-            elseif kind==3 then
-                g:SpawnEnemy("skeleton",500,250,false)
-                g:UpdateShots(0.4)
-                check(#g.echoes==(starter==3 and 2 or 0),
-                    "only staff starter signature creates echoes on real fireball impact")
-            end
+            check(#g.shots==(kind==1 and 0 or 1),"ordinary attacks have no removed contract extra projectiles")
+            check(close(g:WeaponStats(w).targetRange,Dungeon.Weapons[kind].range),
+                "weapon targeting uses its actual range")
         end
     end
 

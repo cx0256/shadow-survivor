@@ -22,15 +22,9 @@ local Survival=require "Survival"
 local Feel=require "CombatFeel"
 ---@class RunDirectorAPI
 ---@field Init fun(g: table)
----@field Present fun(g: table)
----@field Choose fun(g: table, index: number): boolean
 ---@field Kill fun(g: table, e: table)
----@field Hit fun(g: table, e: table)
----@field AfterAttack fun(g: table, w: table, angle: number, stats: table)
----@field FireImpact fun(g: table, x: number, y: number, damage: number)
 ---@field BeginWave fun(g: table)
 ---@field Frame fun(g: table, dt: number)
----@field Orbits fun(g: table): table[]
 ---@field Ignite fun(g: table): boolean
 ---@type RunDirectorAPI
 local Director=require "RunDirector"
@@ -66,12 +60,12 @@ Dungeon.Talents = {
     {name="暴击", desc="暴击概率 +10%", stat="crit", value=0.10},
 }
 local ENEMIES = {
-    skeleton={hp=15,atk=7,speed=83,r=14,xp=4,sprite="SKEL"},
-    bat={hp=9,atk=5,speed=142,r=12,xp=3,sprite="BAT"},
-    zombie={hp=42,atk=11,speed=61,r=18,xp=6,sprite="ZOMBIE"},
-    mage={hp=23,atk=9,speed=67,r=14,xp=5,sprite="MAGE"},
-    hunter={hp=42,atk=12,speed=96,r=16,xp=7,sprite="SKEL"},
-    boss={hp=650,atk=19,speed=71,r=27,xp=80,sprite="BRUTE"},
+    skeleton={hp=21,atk=10,speed=108,r=14,xp=4,sprite="SKEL"},
+    bat={hp=12,atk=8,speed=172,r=12,xp=3,sprite="BAT"},
+    zombie={hp=62,atk=16,speed=80,r=18,xp=6,sprite="ZOMBIE"},
+    mage={hp=32,atk=12,speed=84,r=14,xp=5,sprite="MAGE"},
+    hunter={hp=58,atk=16,speed=114,r=16,xp=7,sprite="HUNTER"},
+    boss={hp=780,atk=23,speed=83,r=27,xp=80,sprite="BRUTE"},
 }
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function distance(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
@@ -143,8 +137,6 @@ function Dungeon:WeaponCount(kind) return Survival.Count(self,kind) end
 function Dungeon:ClaimForge(kind) return Survival.ClaimForge(self,kind) end
 function Dungeon:RecipeStatus(kind) return WeaponEvolutions.Status(self,kind) end
 function Dungeon:EvolveWeapon(kind) return WeaponEvolutions.Evolve(self,kind) end
-function Dungeon:PresentEvolution() Director.Present(self) end
-function Dungeon:ChooseEvolution(index) return Director.Choose(self,index) end
 
 function Dungeon:Banner(text)
     self.banner=text
@@ -176,10 +168,10 @@ function Dungeon:SpawnEnemy(kind,x,y,elite)
     local scale=1+math.max(0,self.wave-1)*0.27
     local e={x=x,y=y,r=data.r,kind=kind,sprite=data.sprite,hp=data.hp*scale*(elite and 1.9 or 1),
         atk=data.atk*(1+math.max(0,self.wave-1)*0.13),speed=data.speed,xp=data.xp*(elite and 2 or 1),
-        elite=elite or false,dead=false,hit=0,burnTime=0,burnDamage=0,attackCd=0.8,
-        shootCd=1.6,born=0.5,windup=0,bossCd=2.6,charge=0,chargeX=0,chargeY=0,chargeDistance=0,laneLocked=false,
+        elite=elite or false,dead=false,hit=0,burnTime=0,burnDamage=0,attackCd=0.45,
+        shootCd=0.9+(#self.enemies%4)*0.18,born=0.5,windup=0,bossCd=2.6,charge=0,chargeX=0,chargeY=0,chargeDistance=0,laneLocked=false,
         kickX=0,kickY=0,stagger=0,
-        bounty=false,escapeTime=0,orbitHitCd=0}
+        bounty=false,escapeTime=0}
     e.maxHp=e.hp
     if kind=="hunter" then e.bossCd=0.45 end
     self.enemies[#self.enemies+1]=e
@@ -219,7 +211,6 @@ function Dungeon:GainXp(amount)
         p.maxHp=p.maxHp+6
         p.hp=math.min(p.maxHp,p.hp+6)
         self.pendingLevels=self.pendingLevels+1
-        if p.level==2 or p.level==4 or p.level==7 then self.pendingEvolutions=self.pendingEvolutions+1 end
     end
 end
 
@@ -296,7 +287,6 @@ function Dungeon:DamageEnemy(e,raw,applyEffects,source)
         p.hp=math.min(p.maxHp,p.hp+math.min(damage,math.max(0,e.hp+damage))*p.leech)
         local burn=p.burn+math.floor(self:WeaponCount(3)/2)*4
         if burn>0 then e.burnTime=3 e.burnDamage=burn end
-        Director.Hit(self,e)
     end
     if e.hp<=0 then self:Kill(e) end
 end
@@ -379,7 +369,6 @@ function Dungeon:Attack(angle,slot)
     if w.kind==1 then
         Feel.Sword(self,w,angle,stats)
     else self:Shoot(w.kind==2 and "arrow" or "fireball",angle,stats.damage,stats.pierce) end
-    Director.AfterAttack(self,w,angle,stats)
     WeaponEvolutions.AfterAttack(self,w,stats)
     w.cd=stats.cooldown
     p.attackCd=stats.cooldown
@@ -437,7 +426,6 @@ function Dungeon:UpdateShots(dt)
                     if shot.kind=="fireball" then
                         local bx,by=x+(nx-x)*hit.t,y+(ny-y)*hit.t
                         self:Effect(bx,by,72,"fire")
-                        Director.FireImpact(self,bx,by,shot.damage)
                         for _,e in ipairs(self.enemies) do
                             if e~=hit.enemy and not e.dead and distance({x=bx,y=by},e)<72+e.r and self:WallFraction(bx,by,e.x,e.y,2)>=1 then
                                 self:DamageEnemy(e,shot.damage*0.65,true)
@@ -488,6 +476,13 @@ function Dungeon:UpdateEnemy(e,dt)
     local a=math.atan(p.y-e.y,p.x-e.x)
     if e.bounty then a=a+math.pi+math.sin(e.born*5)*0.3 end
     local speed=e.speed
+    if not e.bounty and e.kind=="bat" then
+        -- A light weaving flanker; the silhouette and wingbeat identify it.
+        a=a+math.sin(e.born*5.2)*0.42
+    elseif e.kind=="skeleton" and d>90 then
+        -- Short lead cuts across a circular escape without homing a dash.
+        a=math.atan(p.y+p.vy*0.18-e.y,p.x+p.vx*0.18-e.x)
+    end
     if e.kind=="hunter" then
         e.bossCd=e.bossCd-dt
         if e.windup>0 then
@@ -538,12 +533,17 @@ function Dungeon:UpdateEnemy(e,dt)
     if e.kind=="mage" then
         e.shootCd=e.shootCd-dt
         if e.shootCd<=0 and self:WallFraction(e.x,e.y,p.x,p.y,3)>=1 then
-            e.shootCd=2.1
-            self.hazards[#self.hazards+1]={x=p.x,y=p.y,r=48,time=0.9,damage=e.atk*1.8}
-            self.shots[#self.shots+1]={x=e.x,y=e.y,vx=math.cos(a)*195,vy=math.sin(a)*195,r=6,
-                life=3,damage=e.atk,enemy=true,kind="hex",remaining=1,hits={}}
+            e.shootCd=1.7
+            self.hazards[#self.hazards+1]={x=p.x,y=p.y,r=38,time=0.9,damage=e.atk*1.5}
+            local fan=self.wave>=5 and 1 or 0
+            for i=-fan,fan do
+                local aim=a+i*0.24
+                self.shots[#self.shots+1]={x=e.x,y=e.y,vx=math.cos(aim)*215,vy=math.sin(aim)*215,r=6,
+                    life=3,damage=e.atk,enemy=true,kind="hex",remaining=1,hits={}}
+            end
         end
-        if d<175 then a=a+math.pi elseif d<260 then speed=0 end
+        if d<165 then a=a+math.pi
+        elseif d<285 then a=a+math.pi/2 speed=speed*0.6 end
     end
     if e.bounty or d>e.r+p.r+3 then
         for _,offset in ipairs({0,0.6,-0.6,1.2,-1.2,1.8,-1.8}) do
@@ -552,7 +552,7 @@ function Dungeon:UpdateEnemy(e,dt)
         end
     else
         e.attackCd=e.attackCd-dt
-        if e.attackCd<=0 then e.attackCd=1 self:Hurt(e.atk) end
+        if e.attackCd<=0 then e.attackCd=0.8 self:Hurt(e.atk) end
     end
 end
 

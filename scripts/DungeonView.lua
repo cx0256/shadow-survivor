@@ -5,8 +5,6 @@
 ---@type table<string, DungeonSprite>
 local Sprites=require "Sprites"
 local View={}
----@type RunDirectorAPI
-local Director=require "RunDirector"
 local function color(c,alpha) return nvgRGBA(c[1],c[2],c[3],alpha or c[4] or 255) end
 local function rect(vg,x,y,w,h,c)
     nvgBeginPath(vg) nvgRect(vg,x,y,w,h) nvgFillColor(vg,color(c)) nvgFill(vg)
@@ -39,6 +37,24 @@ function View.ToArena(x,y)
     return (x/l.dpr-l.ox)/l.scale,(y/l.dpr-l.oy)/l.scale
 end
 
+-- Compile adjacent pixels into runs once. The richer enemy grids need fewer
+-- NanoVG fills than one rectangle per pixel, even in a crowded later wave.
+local spriteRuns={}
+for name,s in pairs(Sprites) do
+    local runs={}
+    for row,pattern in ipairs(s.rows) do
+        local col=1
+        while col<=#pattern do
+            local key=pattern:sub(col,col)
+            local last=col
+            while last<#pattern and pattern:sub(last+1,last+1)==key do last=last+1 end
+            if s.palette[key] then runs[#runs+1]={x=col-1,y=row,w=last-col+1,c=s.palette[key]} end
+            col=last+1
+        end
+    end
+    spriteRuns[name]=runs
+end
+
 local function sprite(vg,name,x,y,size,white,flip)
     local s=Sprites[name]
     if not s then return end
@@ -46,12 +62,8 @@ local function sprite(vg,name,x,y,size,white,flip)
     local scale=size or 2.5
     nvgSave(vg) nvgTranslate(vg,x,y)
     if flip then nvgScale(vg,-1,1) end
-    for row=1,h do
-        local pattern=s.rows[row] or ""
-        for col=1,#pattern do
-            local c=s.palette[pattern:sub(col,col)]
-            if c then rect(vg,(col-1-w/2)*scale,(row-h)*scale,scale,scale,white and {255,240,210} or c) end
-        end
+    for _,run in ipairs(spriteRuns[name]) do
+        rect(vg,(run.x-w/2)*scale,(run.y-h)*scale,run.w*scale,scale,white and {255,240,210} or run.c)
     end
     nvgRestore(vg)
 end
@@ -106,34 +118,71 @@ function View.Room(vg,g)
 
 end
 
+local enemyLooks={
+    skeleton={a="SKEL",b="SKEL_B",size=2.2,cadence=9,bob=0.7},
+    bat={a="BAT",b="BAT_B",size=2.3,cadence=19,bob=3.0},
+    zombie={a="ZOMBIE",b="ZOMBIE_B",size=2.4,cadence=5,bob=1.5},
+    mage={a="MAGE",b="MAGE_B",size=2.2,cadence=4,bob=2.5},
+    hunter={a="HUNTER",b="HUNTER_B",size=2.35,cadence=12,bob=1.0},
+    boss={a="BRUTE",b="BRUTE_B",size=3.0,cadence=4,bob=1.4},
+}
+
 local function drawEnemy(vg,e,g)
-    nvgBeginPath(vg) nvgEllipse(vg,e.x,e.y+4,e.r+5,6) nvgFillColor(vg,nvgRGBA(0,0,0,125)) nvgFill(vg)
+    local look=enemyLooks[e.kind] or enemyLooks.skeleton
+    local phase=e.born*look.cadence+e.x*0.013
+    local name=math.sin(phase)>0 and look.a or look.b
+    local size=look.size
+    local headY=e.y+5-size*#Sprites[name].rows
+    nvgBeginPath(vg) nvgEllipse(vg,e.x,e.y+4,e.r+3,e.kind=="bat" and 3 or 5)
+    nvgFillColor(vg,nvgRGBA(0,0,0,e.kind=="bat" and 85 or 125)) nvgFill(vg)
     if e.born<0.5 then
-        ring(vg,e.x,e.y-10,e.r+12,{209,118,89,130},2)
-        circle(vg,e.x,e.y-10,e.r+8,{180,67,49,30})
+        -- This marks the actual ground footprint, rather than a large halo
+        -- around the character's head. It never changes collision geometry.
+        local radius=e.r+2
+        ring(vg,e.x,e.y,radius,{223,138,99,170},1.5)
+        ring(vg,e.x,e.y,radius*math.max(0.05,math.min(1,1-e.born/0.5)),{244,192,133,110},1)
+        circle(vg,e.x,e.y,radius,{180,67,49,22})
+        for i=0,3 do
+            local a=i*math.pi/2
+            line(vg,e.x+math.cos(a)*(radius+2),e.y+math.sin(a)*(radius+2),
+                e.x+math.cos(a)*(radius+5),e.y+math.sin(a)*(radius+5),{211,129,92,140},1.5)
+        end
         return
     end
-    local size=e.kind=="boss" and 4 or e.kind=="zombie" and 2.7 or 2.6
-    local name=e.sprite
-    if e.kind=="bat" then name=math.sin(g.time*15)>0 and "BAT" or "BAT_B" end
-    sprite(vg,name,e.x,e.y+5+math.sin(e.born*6)*1.4,size,e.hit>0,e.x>g.player.x)
+    local bob=math.sin(phase)*look.bob
+    local lift=e.kind=="bat" and 7 or e.kind=="mage" and 4 or 0
+    local flip=e.x>g.player.x
+    if e.kind=="hunter" and (e.windup>0 or e.charge>0) then flip=e.chargeX<0 end
+    if e.kind=="hunter" and e.charge>0 then
+        line(vg,e.x-e.chargeX*29,e.y-19-e.chargeY*29,e.x,e.y-19,{209,87,53,65},8)
+        line(vg,e.x-e.chargeX*20,e.y-19-e.chargeY*20,e.x,e.y-19,{255,172,94,125},2)
+    elseif e.kind=="mage" then
+        -- A floating hem and breathing lantern identify the ranged caster.
+        circle(vg,e.x+(flip and -22 or 22),e.y-28-lift+bob,5+math.sin(g.time*5),{125,236,210,30})
+    elseif e.kind=="boss" then
+        circle(vg,e.x,e.y-35+bob,10+math.sin(g.time*6)*1.5,{244,124,43,30})
+    end
+    nvgSave(vg) nvgTranslate(vg,e.x,e.y+5+bob-lift)
+    if e.kind=="hunter" then
+        if e.windup>0 then nvgScale(vg,1.08,0.9)
+        elseif e.charge>0 then nvgRotate(vg,flip and -0.14 or 0.14) end
+    end
+    sprite(vg,name,0,0,size,e.hit>0,flip)
+    nvgRestore(vg)
     if e.elite then
-        ring(vg,e.x,e.y-13,e.r+9,{216,178,82,100},1)
-        text(vg,e.x,e.y-e.r*2.7,"◆",13,{238,189,80})
+        -- The gold chevron sits above the health bar, clear of the silhouette.
+        line(vg,e.x-8,headY-12-lift,e.x,headY-17-lift,{238,189,80},2)
+        line(vg,e.x,headY-17-lift,e.x+8,headY-12-lift,{238,189,80},2)
     end
     if e.bounty then
-        ring(vg,e.x,e.y-13,e.r+11,{255,210,90,220},3)
-        text(vg,e.x,e.y-57,"携宝 "..math.ceil(e.escapeTime).."s",13,{255,218,110})
-    end
-    if e.kind=="hunter" then
-        ring(vg,e.x,e.y-13,e.r+7,{213,94,74,190},2)
-        text(vg,e.x,e.y-51,"猎",12,{237,140,103})
+        ring(vg,e.x,e.y,e.r+3,{255,210,90,180},2)
+        text(vg,e.x,headY-29-lift,"携宝 "..math.ceil(e.escapeTime).."s",13,{255,218,110})
     end
     if e.burnTime>0 then circle(vg,e.x+7,e.y-16,4,{247,118,42,180}) end
     if e.hp<e.maxHp then
         local w=e.kind=="boss" and 72 or 34
-        rect(vg,e.x-w/2,e.y-size*#Sprites[name].rows-8,w,4,{31,14,14})
-        rect(vg,e.x-w/2,e.y-size*#Sprites[name].rows-8,w*math.max(0,e.hp/e.maxHp),3,e.elite and {218,171,71} or {174,65,56})
+        rect(vg,e.x-w/2,headY-9-lift,w,4,{31,14,14})
+        rect(vg,e.x-w/2,headY-9-lift,w*math.max(0,e.hp/e.maxHp),3,e.elite and {218,171,71} or {174,65,56})
     end
     if e.windup>0 then
         local reach=e.kind=="hunter" and 235.2 or 231
@@ -141,7 +190,7 @@ local function drawEnemy(vg,e,g)
         local ex,ey=e.x+e.chargeX*reach*fraction,e.y+e.chargeY*reach*fraction
         line(vg,e.x,e.y,ex,ey,{230,80,60,80},e.r*1.6)
         line(vg,e.x,e.y,ex,ey,{255,152,93,200},2)
-        ring(vg,e.x,e.y,e.r+8+math.sin(g.time*24)*3,{249,114,71},2)
+        ring(vg,e.x,e.y,e.r+3+math.sin(g.time*24),{249,114,71},2)
     end
 end
 
@@ -236,13 +285,6 @@ function View.Draw(vg,g)
             rect(vg,-4,-4,8,8,c) rect(vg,-1,-1,3,3,{222,246,217})
         end
         nvgRestore(vg)
-    end
-    for _,blade in ipairs(Director.Orbits(g)) do
-        ring(vg,g.player.x,g.player.y-10,81+(g.forms.orbit-1)*7,{115,198,215,30},1)
-        nvgSave(vg) nvgTranslate(vg,blade.x,blade.y-10) nvgRotate(vg,blade.angle+math.pi/2)
-        line(vg,-18,0,18,0,{103,224,240,80},12)
-        line(vg,-17,0,17,0,{214,252,248,255},4)
-        line(vg,-8,-5,-8,5,{225,185,99},3) nvgRestore(vg)
     end
     for _,s in ipairs(g.melee) do drawSwordSweep(vg,g,s) end
     local entities={}

@@ -17,6 +17,7 @@
 ---@field Durations number[]
 ---@field ClaimForge fun(g: table, kind?: number): boolean, string
 ---@field GenerateOffer fun(g: table, index: number): table
+---@field Spawn fun(g: table, dt: number)
 -- Short-run survivor rules. Combat stays in Dungeon; this module owns the
 -- wave/shop economy and the six independent weapon slots.
 local Survival={}
@@ -25,6 +26,19 @@ local Builds=require "Builds"
 ---@type RunDirectorAPI
 local Director=require "RunDirector"
 Survival.Durations={20,25,30,35,40,45,50,60}
+-- Rotate through an encounter deck rather than rolling the same fodder type
+-- several times in a row. Later waves mix enemies with different jobs:
+-- bodies block space, bats flank, hunters commit to lanes, mages deny ground.
+local SPAWN_DECKS={
+    {"skeleton","bat","skeleton","skeleton","bat"},
+    {"bat","skeleton","hunter","bat","skeleton"},
+    {"skeleton","mage","bat","hunter","skeleton"},
+    {"zombie","bat","skeleton","hunter","mage","skeleton"},
+    {"skeleton","hunter","bat","mage","zombie","bat"},
+    {"zombie","hunter","mage","bat","skeleton","mage"},
+    {"bat","hunter","zombie","mage","skeleton","hunter"},
+    {"zombie","bat","mage","hunter","skeleton","zombie"},
+}
 Survival.Items={
     {name="玻璃之心",desc="伤害 +25% / 生命上限 -15",cost=24,mods={damage=0.25,hp=-15}},
     {name="狂战护符",desc="攻速 +25% / 护甲 -2",cost=22,mods={haste=0.25,def=-2}},
@@ -50,6 +64,7 @@ function Survival.Init(g)
     g.waveActive=false
     g.overdriveTime=0 g.frenzyCharge=0
     g.spawnTimer=0
+    g.spawnIndex=0 g.spawnAngle=0
     g.loadout={}
     g.shop={}
     g.items={}
@@ -101,6 +116,8 @@ function Survival.BeginWave(g)
     g.melee={} g.particles={} g.combo=0 g.comboTime=0 g.shake=0 g.hitPulse=0
     for _,w in ipairs(g.loadout) do w.swing=false end
     g.spawnTimer=0.4
+    g.spawnIndex=math.random(#SPAWN_DECKS[g.wave])-1
+    g.spawnAngle=math.random()*math.pi*2
     g.waveKills=0 g.waveIncome=0
     g.player.x=480 g.player.y=380 g.player.invuln=1
     g.player.hp=math.min(g.player.maxHp,g.player.hp+g.player.maxHp*0.12)
@@ -133,7 +150,7 @@ function Survival.Stats(g,w,definitions)
     -- most of their benefit against small enemies and lose parallel targeting.
     -- 1.43 / 0.65 = 2.2: the total theoretical fusion gain stays consistent.
     local cadence=w.kind==2 and 0.65^(w.tier-1) or 1
-    return {range=base.range,targetRange=w.kind==1 and g.starter==1 and g.forms.signature>0 and 330 or base.range,
+    return {range=base.range,targetRange=base.range,
         damage=g.player.atk*base.damage*2.2^(w.tier-1)*cadence*math.max(0.2,g.player.damage)*(burst and 1.2 or 1)*Builds.Roles[g.role].damage[w.kind],
         cooldown=base.cooldown*cadence/(math.max(0.25,g.player.haste+(w.kind==1 and melee>=2 and (melee>=6 and 0.5 or melee>=4 and 0.35 or 0.2) or 0))*(burst and 1.45 or 1)),
         pierce=w.kind==2 and (2+(Survival.Count(g,2)>=3 and 1 or 0)) or 1}
@@ -230,8 +247,29 @@ function Survival.EndWave(g)
     if g.wave>=g.waveMax then g:Finish(true) return end
     Survival.OpenShop(g)
     g.returnState="shop"
-    g:PresentEvolution()
-    if g.state=="shop" and g.pendingLevels>0 then g.state="playing" g:PresentTalent() end
+    if g.pendingLevels>0 then g.state="playing" g:PresentTalent() end
+end
+
+-- Spawn a readable group near the action, with a full 0.75 second warning.
+-- Never fall back to a fixed point that could now be occupied by the player.
+-- The fan leaves the opposite half of the arena open for a deliberate escape.
+---@param g table
+---@param angle number
+local function spawnSpot(g,angle)
+    for attempt=1,48 do
+        local radius=155+math.random()*100
+        local offset=attempt==1 and 0 or math.ceil((attempt-1)/2)*0.31*(attempt%2==0 and 1 or -1)
+        local x=g.player.x+math.cos(angle+offset)*radius
+        local y=g.player.y+math.sin(angle+offset)*radius
+        if not g:HitsWall(x,y,24) then
+            local clear=true
+            for _,e in ipairs(g.enemies) do
+                if not e.dead and (e.x-x)^2+(e.y-y)^2<(e.r+22)^2 then clear=false break end
+            end
+            if clear then return x,y end
+        end
+    end
+    return nil,nil
 end
 
 ---@param g table
@@ -239,21 +277,31 @@ function Survival.Spawn(g,dt)
     g.spawnTimer=g.spawnTimer-dt
     if g.spawnTimer>0 then return end
     local rush=g.waveTime<10
-    g.spawnTimer=math.max(0.35,0.85-g.wave*0.045)*(rush and 0.8 or 1)
+    g.spawnTimer=math.max(0.38,0.82-g.wave*0.038)*(rush and 0.8 or 1)
     local living=0
-    for _,e in ipairs(g.enemies) do if not e.dead then living=living+1 end end
+    local counts={hunter=0,mage=0}
+    for _,e in ipairs(g.enemies) do
+        if not e.dead then
+            living=living+1
+            if counts[e.kind] then counts[e.kind]=counts[e.kind]+1 end
+        end
+    end
     if living>=64 then return end
     local count=math.min(5,2+math.floor(g.wave/3)+(rush and 1 or 0))
-    for _=1,math.min(count,64-living) do
-        local pool=g.wave==1 and {"skeleton","skeleton","bat"}
-            or g.wave==2 and {"bat","bat","skeleton"}
-            or g.wave==3 and {"skeleton","skeleton","mage"}
-            or g.wave==4 and {"zombie","skeleton","bat"}
-            or {"skeleton","bat","zombie","mage"}
-        local x,y=g:FreeSpot()
-        local e=g:SpawnEnemy(pool[math.random(#pool)],x,y,false)
-        e.born=-0.25 -- 0.75s spawn warning before any movement or contact damage
+    local deck=SPAWN_DECKS[g.wave]
+    local specialCap=math.min(4,2+math.floor(g.wave/3))
+    for i=1,math.min(count,64-living) do
+        g.spawnIndex=g.spawnIndex+1
+        local kind=deck[(g.spawnIndex-1)%#deck+1]
+        if counts[kind] and counts[kind]>=specialCap then kind="skeleton" end
+        local x,y=spawnSpot(g,g.spawnAngle+(i-(count+1)/2)*0.42)
+        if x and y then
+            local e=g:SpawnEnemy(kind,x,y,false)
+            e.born=-0.25
+            if counts[kind] then counts[kind]=counts[kind]+1 end
+        end
     end
+    g.spawnAngle=g.spawnAngle+2.3999632297
 end
 
 ---@param g table
@@ -274,8 +322,7 @@ function Survival.Frame(g,dt)
         end
         if d<22 then Survival.Pickup(g,item) table.remove(g.drops,i) end
     end
-    if g.waveTime<=0 or (g.wave==8 and g.bossKilled) then Survival.EndWave(g)
-    else g:PresentEvolution() end
+    if g.waveTime<=0 or (g.wave==8 and g.bossKilled) then Survival.EndWave(g) end
 end
 
 ---@param g table

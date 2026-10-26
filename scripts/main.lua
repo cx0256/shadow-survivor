@@ -136,8 +136,6 @@ function HandleDungeonKeyDown(eventType,eventData)
         if key==KEY_ESCAPE then game.state="title" end
     elseif game.state=="dead" or game.state=="win" then
         if key==KEY_R or key==KEY_RETURN then game:Start() end
-    elseif game.state=="evolution" then
-        if key==KEY_1 then game:ChooseEvolution(1) elseif key==KEY_2 then game:ChooseEvolution(2) elseif key==KEY_3 then game:ChooseEvolution(3) end
     elseif game.state=="talent" then
         if key==KEY_1 then game:ChooseTalent(1) elseif key==KEY_2 then game:ChooseTalent(2) elseif key==KEY_3 then game:ChooseTalent(3) end
     elseif game.state=="shop" then

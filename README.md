@@ -1,10 +1,10 @@
 # 暗影幸存者 · TapTap 制造
 
-面向闲暇短局的幸存者肉鸽。技术栈为 TapTap 制造 / UrhoX Lua 5.4；本轮重做核心战斗与构筑，不涉及远端构建和发布。完整规则见 [DESIGN.md](DESIGN.md)。
+面向闲暇短局的幸存者肉鸽。技术栈为 TapTap 制造 / UrhoX Lua 5.4；10月26日试玩反馈调整在本地完成，尚未重新提交远端构建。完整规则见 [DESIGN.md](DESIGN.md)。
 
 ## 一局怎么玩
 
-选初始剑、弓或法杖 → 自动攻击、移动躲避并拾取材料 → 生存至本波倒计时结束 → 选择累计升级奖励 → 商店购买、刷新、锁定、回收 → 下一波。
+选初始剑、弓或法杖 → 自动攻击、移动躲避并拾取材料 → 生存至本波倒计时结束 → 选择累计属性强化 → 商店购买、刷新、锁定、回收 → 下一波。已移除契印选择和相应攻击效果，保留商店武器配方进化。
 
 8波纯战斗时长上限305秒，目标完整局约5–8分钟；购物与升级期间暂停。最后一波可击败首领提前获胜。
 
@@ -55,7 +55,7 @@
 - `scripts/WeaponEvolutions.lua`：本局进化配方、回斩、追魂与传火。
 - `scripts/CombatAudio.lua`：八通道限流音效；`dev/generate-combat-audio.py` 可重建三个原创合成 PCM 音效。
 - `scripts/DungeonUI.lua`：倒计时、血量/经验、构筑信息与商店。
-- `scripts/DungeonTheme.lua` / `DungeonScreens.lua`：统一的黑曜石、铜刻线与朱红契印界面，原生菜单与商品/奖励卡片。规范见 [UI-DESIGN.md](UI-DESIGN.md)。
+- `scripts/DungeonTheme.lua` / `DungeonScreens.lua`：统一的黑曜石、铜刻线与朱红印记界面，原生菜单与商品/奖励卡片。规范见 [UI-DESIGN.md](UI-DESIGN.md)。
 - `scripts/main.lua`：引擎生命周期、键盘触屏和本地战绩。
 - `scripts/qa/`：单独的受控验证入口；正式游戏入口为 `main.lua`。
 

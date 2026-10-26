@@ -9,8 +9,8 @@ local function game()
 end
 local function shop(g)
     g.waveTime=0.001 g:Update(0.02,0,0)
-    while g.state=="talent" or g.state=="evolution" do
-        if g.state=="evolution" then g:ChooseEvolution(1) else g:ChooseTalent(1) end
+    while g.state=="talent" do
+        g:ChooseTalent(1)
     end
     assert(g.state=="shop","expected shop")
 end
@@ -106,8 +106,8 @@ check(not g:SellWeapon(1) and g.gold==bank,"last weapon cannot be recycled")
 g=game()
 for wave=1,8 do
     g.waveTime=0.001 g:Update(0.02,0,0)
-    while g.state=="talent" or g.state=="evolution" do
-        if g.state=="evolution" then g:ChooseEvolution(1) else g:ChooseTalent(1) end
+    while g.state=="talent" do
+        g:ChooseTalent(1)
     end
     if wave<8 then assert(g.state=="shop") g:BeginWave() end
 end
