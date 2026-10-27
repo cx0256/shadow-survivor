@@ -195,28 +195,11 @@ function Screens.Shop(hud)
 end
 
 ---@param hud table
-function Screens.Reward(hud)
-    local g=hud.game
-    local cards={}
-    for i,choice in ipairs(g.choices) do
-        local index=i
-        local choose=T.Button("选择此强化  ["..i.."]",function() g:ChooseTalent(index) end,"100%","talent-"..i,"primary")
-        cards[#cards+1]=T.ActionCard({T.Label("0"..i.."  /  属性强化",11,C.jade),
-            T.Label(choice.name,22,C.paper),T.Rule(C.jade),T.Label(choice.desc,14,C.muted),
-            T.Label("本局永久生效",11,C.jade)
-        },choose,{id="talent-card-"..i,width=UI.GetWidth()>=850 and "31%" or "100%",minHeight=246,
-            flexGrow=1,padding=18,gap=13,borderColor=C.jade})
-    end
-    return {T.Row(cards,{flexWrap="wrap",alignItems="stretch"})},
-        {T.Label("剩余 "..g.pendingLevels.." 次升级选择",12,C.muted)}
-end
-
----@param hud table
 function Screens.Pause(hud)
     local g=hud.game
     local recipes=unlockedRecipes(g)
     return {T.Panel({T.Label("时间停在这里，阴影也会等待。",20,C.paper),
-        T.Label("WASD / 方向键：移动    空格：翻滚\nJ：旋风    K：剑气    F：药水\nE：击杀蓄能后引燃，留给密集敌群\n1 / 2 / 3：选择奖励    Enter：开始下一波",14,C.muted),
+        T.Label("WASD / 方向键：移动    空格：翻滚\nJ：旋风    K：剑气    F：药水\nE：击杀蓄能后引燃，留给密集敌群\n1 / 2 / 3 / 4：商店购买    Enter：开始下一波",14,C.muted),
         T.Label("翻滚躲过实际攻击后，2 秒内的下一次武器攻击获得 1.8 倍伤害。\n单数波追宝；第 2 / 4 / 6 波进入光圈，累计站稳 2.6 秒封印裂隙。\n完成目标会开启捷径：先离开光圈，再返回停留 0.6 秒即可结束本波。\n也可以留在战场继续收集材料；撤离时未拾取的宝箱会消失。",13,C.jade),
         T.Label("本局武器进化\n"..(#recipes>0 and table.concat(recipes," / ") or "尚未激活；在商店查看配方进度"),13,#recipes>0 and C.jade or C.muted),
         T.Rule(),T.Label("触屏：战场左下拖动移动，底部按钮施放技能。",13,C.muted),

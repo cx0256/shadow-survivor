@@ -109,7 +109,7 @@ check(not g.player.dashingThisFrame and g.player.hp<hp and g.perfectDodges==1,
     "the expired last-frame flag cannot grant ongoing immunity or extra rewards")
 
 g=game() earn(g) g.waveTime=0.001 g:Update(0.02,0,0)
-while g.state=="talent" do g:ChooseTalent(1) end
+
 check(g.state=="shop" and g.counterTime==0,"the wave-end shop discards unspent counterattack power")
 check(g:BeginWave() and g.counterTime==0 and g.counterRecovery==0
     and g.player.dashTime==0 and not g.player.dashingThisFrame and not g.player.dashRewarded,

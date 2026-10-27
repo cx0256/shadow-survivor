@@ -18,9 +18,7 @@ function HUD:Init(game)
     self.compact=UI.GetWidth()<600
     local small=self.compact
     self.hp=UI.ProgressBar{width="100%",height=7,value=1,borderRadius=0,fillColor=C.red,backgroundColor={48,25,26,255}}
-    self.xp=UI.ProgressBar{width="100%",height=3,value=0,borderRadius=0,fillColor=C.jade,backgroundColor={27,43,39,255}}
     self.health=T.Label("",small and 12 or 14,C.paper)
-    self.level=T.Label("",10,C.muted)
     self.stage=T.Label("",small and 12 or 15,C.paper)
     self.record=T.Label("",small and 10 or 12,C.muted)
     self.comboLabel=T.Label("",small and 10 or 12,C.gold)
@@ -45,7 +43,7 @@ function HUD:Init(game)
             alignItems="center",justifyContent="center",backgroundColor=C.ink,borderColor=C.line,borderWidth=1,children={name}}
         self.slots[i]={name=name,box=box} slots[#slots+1]=box
     end
-    self.leftHUD=T.Panel({self.health,self.hp,self.level,self.xp},{id="health-hud",width=small and 140 or 215,padding=8,gap=3,borderColor={93,59,48,255}})
+    self.leftHUD=T.Panel({self.health,self.hp},{id="health-hud",width=small and 140 or 215,padding=8,gap=3,borderColor={93,59,48,255}})
     self.rightHUD=T.Panel({self.stage,self.record,self.comboLabel,self.objective},{id="wave-hud",width=small and 200 or 268,padding=8,gap=3,borderColor={97,83,57,255}})
     self.top=UI.Panel{position="absolute",top=8,left=8,right=8,flexDirection="row",justifyContent="space-between",alignItems="flex-start",gap=6,
         pointerEvents="box-none",children={self.leftHUD,self.rightHUD}}
@@ -74,11 +72,6 @@ function HUD:BuildModal()
         local r=g.lastWave
         title="余烬补给" kicker="SUPPLY / 第 "..g.wave.." 波完成"
         subtitle="击杀 "..r.kills.." · 材料 +"..r.materials.." · 利息 +"..r.interest.." · 收获 +"..r.harvest
-    elseif g.state=="talent" then
-        body,footer=Screens.Reward(self)
-        title="战利强化"
-        kicker="GROWTH / 选择属性强化"
-        subtitle="战斗已暂停 · 选择后生效 · 按 1 / 2 / 3"
     elseif g.state=="paused" then
         body,footer=Screens.Pause(self)
         title="暂歇于阴影" kicker="PAUSED" subtitle="准备好了，就回到战场"
@@ -86,7 +79,7 @@ function HUD:BuildModal()
         body,footer=Screens.Result(self)
         title=g.state=="win" and "契约完成" or "契约中断"
         kicker=g.state=="win" and "SURVIVED / 生存成功" or "FALLEN / 本局结束"
-        subtitle=g.state=="win" and "你走出了阴影。下一局，换一种生存方式。" or "武装会重置，经验留在下一次选择里。"
+        subtitle=g.state=="win" and "你走出了阴影。下一局，换一种生存方式。" or "换一套武器，再挑战一次。"
     end
     ---@type Widget[]
     local children={T.Header(kicker,title,subtitle),T.Rule(C.gold)}
@@ -110,17 +103,16 @@ function HUD:Update()
     local g,p=self.game,self.game.player
     local compact=UI.GetWidth()<600
     if compact~=self.compact then self:Init(g) return end
-    local key=table.concat({g.state,p.level,g.pendingLevels,g.gold,g.shopRevision,g.starter,g.role,g.forgeVouchers,g.recipeRevision or 0,
+    local key=table.concat({g.state,g.gold,g.shopRevision,g.starter,g.role,g.forgeVouchers,g.recipeRevision or 0,
         UI.GetWidth(),UI.GetHeight(),g.soundMuted and 1 or 0},":")
     if self.lastChoice~=key or self.lastState~=g.state then
         if self.lastState~=g.state and g.state~="shop" then self.message="" end
         self.lastChoice=key self.lastState=g.state self:BuildModal()
     end
     self.top:SetVisible(g.state=="playing" or g.state=="paused") self.bottom:SetVisible(g.state=="playing")
-    self.hp:SetValue(p.hp/p.maxHp) self.xp:SetValue(p.xp/p.xpNext)
+    self.hp:SetValue(p.hp/p.maxHp)
     self.health:SetText("生命  "..math.ceil(p.hp).." / "..p.maxHp)
     self.health:SetFontColor(p.hp/p.maxHp<0.3 and C.red or C.paper)
-    self.level:SetText("Lv."..p.level.."  ·  经验 "..math.floor(p.xp).." / "..p.xpNext)
     self.stage:SetText("第 "..g.wave.." / 8 波    "..math.ceil(g.waveTime).."s")
     self.stage:SetFontColor(g.waveTime<10 and C.red or C.paper)
     self.record:SetText("材料 "..g.gold.."   击杀 "..g.kills..(g.combo>=5 and ("   "..g.combo.."连杀") or ""))

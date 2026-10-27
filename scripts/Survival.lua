@@ -174,7 +174,6 @@ function Survival.Pickup(g,item)
         end
         g:AddGold(item.value)
         g.waveIncome=g.waveIncome+item.value
-        g:GainXp(item.xp)
         if item.treasure then Trials.CompletedBounty(g,item) end
     end
 end
@@ -253,7 +252,6 @@ function Survival.EndWave(g)
     if g.wave>=g.waveMax then g:Finish(true) return end
     Survival.OpenShop(g)
     g.returnState="shop"
-    if g.pendingLevels>0 then g.state="playing" g:PresentTalent() end
 end
 
 -- Spawn a readable group near the action, with a full 0.75 second warning.

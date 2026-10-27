@@ -199,14 +199,6 @@ local function shop(g,t,enableRecipes)
     assert(g:BeginWave(),"engagement shop must begin next wave")
 end
 
-local function talent(g)
-    local choice=1
-    for i,t in ipairs(g.choices) do
-        if t.stat=="atk" or t.stat=="haste" or t.stat=="explode" then choice=i break end
-    end
-    g:ChooseTalent(choice)
-end
-
 local function invariant(g)
     local p=g.player
     assert(#g.loadout>=1 and #g.loadout<=6,"engagement owns 1..6 weapons")
@@ -249,8 +241,7 @@ DungeonApp.onReady=function()
             local frames,menus=0,0
             while g.state~="dead" and g.state~="win" and frames<maxFrames do
                 invariant(g)
-                if g.state=="talent" then talent(g) menus=menus+1
-                elseif g.state=="shop" then shop(g,t,config.recipes~=false) menus=menus+1
+                if g.state=="shop" then shop(g,t,config.recipes~=false) menus=menus+1
                 elseif g.state=="playing" then
                     local dx,dy
                     if strategy=="adaptive" or strategy=="raider" then dx,dy=adaptive(g) actions(g,t)

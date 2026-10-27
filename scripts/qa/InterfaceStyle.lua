@@ -115,10 +115,7 @@ DungeonApp.onReady=function()
     check(g.weaponEvolutions[2] and hud.root:FindById("recipe-evolve-2").props.disabled,"recipe activation refreshes visible state")
     check(hud.root:FindById("recipe-evolve-1").props.disabled and hud.root:FindById("recipe-evolve-3").props.disabled,
         "other recipe choices visibly lock after the run core is selected")
-    g.state="talent" g.pendingLevels=2
-    g.choices={{name="锋锐",desc="攻击力 +5"},{name="汲取",desc="造成伤害的5%回复生命"},{name="坚韧",desc="生命上限 +28，并回复28点"}}
-    snapshot("talent","talent-1")
-    alignedActions("talent-card-","talent-",3,18)
+    check(hud.root:FindById("talent-1")==nil,"removed attribute reward action never appears")
     check(hud.root:FindById("evolution-1")==nil,"removed contract action never appears")
     g.state="paused" snapshot("pause","resume")
     g.items={"火种","火种","玻璃之心","磨刀石","血色契约"}

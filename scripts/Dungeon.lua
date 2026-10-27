@@ -49,17 +49,6 @@ Dungeon.Weapons = {
     {id="bow", name="游侠长弓", detail="高速箭矢 · 穿透两名敌人", range=460, cooldown=0.88, damage=0.95, color={111,213,173}},
     {id="staff", name="余烬法杖", detail="火球命中 · 范围爆炸", range=365, cooldown=1.20, damage=1.40, color={238,133,85}},
 }
-Dungeon.Talents = {
-    {name="锋锐", desc="攻击力 +5", stat="atk", value=5},
-    {name="坚韧", desc="生命上限 +28，并回复28点", stat="hp", value=28},
-    {name="疾行", desc="移动速度 +22", stat="speed", value=22},
-    {name="连斩", desc="攻击速度 +18%", stat="haste", value=0.18},
-    {name="汲取", desc="造成伤害的5%回复生命", stat="leech", value=0.05},
-    {name="烈焰", desc="攻击附加持续3秒的灼烧", stat="burn", value=7},
-    {name="爆裂", desc="击杀触发65范围爆炸", stat="explode", value=1},
-    {name="铁壁", desc="受到的伤害减少2点", stat="def", value=2},
-    {name="暴击", desc="暴击概率 +10%", stat="crit", value=0.10},
-}
 local ENEMIES = {
     skeleton={hp=21,atk=10,speed=108,r=14,xp=4,sprite="SKEL"},
     bat={hp=12,atk=8,speed=172,r=12,xp=3,sprite="BAT"},
@@ -98,8 +87,6 @@ function Dungeon:Init(saved)
     self.effects={}
     self.floats={}
     self.pillars={}
-    self.choices={}
-    self.talents={}
     self.equipment={}
     self.pendingLoot={}
     self.portal=false
@@ -111,9 +98,8 @@ function Dungeon:Init(saved)
     self.kills=0
     self.settled=false
     self.saveDirty=false
-    self.pendingLevels=0
     self.player={x=480,y=486,r=15,hp=150,maxHp=150,atk=20,speed=245,haste=1,leech=0,burn=0,explode=0,def=2,crit=0.08,
-        level=1,xp=0,xpNext=26,aim=-math.pi/2,attackCd=0,invuln=0,dashTime=0,dashCd=0,dashX=0,dashY=-1,
+        aim=-math.pi/2,attackCd=0,invuln=0,dashTime=0,dashCd=0,dashX=0,dashY=-1,
         whirlCd=0,bladeCd=0,potions=3,hit=0,moving=false,walk=0,vx=0,vy=0}
     self.waveActive=false self.loadout={} self.returnState="shop"
     Survival.Init(self)
@@ -122,7 +108,6 @@ function Dungeon:Init(saved)
     Trials.Init(self)
     self.counterTime=0 self.counterRecovery=0 self.counterFlash=0 self.perfectDodges=0
     WeaponEvolutions.Init(self)
-    self.player.xpNext=12
 end
 
 function Dungeon:Start() Survival.Start(self) end
@@ -202,46 +187,6 @@ end
 function Dungeon:AddGold(amount)
     self.gold=self.gold+amount
     self.earnedGold=self.earnedGold+amount
-end
-
-function Dungeon:GainXp(amount)
-    local p=self.player
-    p.xp=p.xp+amount
-    while p.xp>=p.xpNext do
-        p.xp=p.xp-p.xpNext
-        p.level=p.level+1
-        p.xpNext=math.floor(p.xpNext*1.22+10)
-        p.maxHp=p.maxHp+6
-        p.hp=math.min(p.maxHp,p.hp+6)
-        self.pendingLevels=self.pendingLevels+1
-    end
-end
-
-function Dungeon:PresentTalent()
-    if self.state~="playing" or self.pendingLevels<=0 or self.waveActive then return end
-    self.choices={}
-    local pool={}
-    for i=1,#Dungeon.Talents do pool[i]=i end
-    for _=1,3 do
-        local index=table.remove(pool,math.random(#pool))
-        self.choices[#self.choices+1]=Dungeon.Talents[index]
-    end
-    self.state="talent"
-end
-
-function Dungeon:ChooseTalent(index)
-    if self.state~="talent" or not self.choices[index] then return end
-    local talent=self.choices[index]
-    local p=self.player
-    if talent.stat=="hp" then p.maxHp=p.maxHp+talent.value p.hp=math.min(p.maxHp,p.hp+talent.value)
-    else p[talent.stat]=p[talent.stat]+talent.value end
-    p.crit=math.min(0.85,p.crit)
-    self.talents[#self.talents+1]=talent.name
-    self.pendingLevels=self.pendingLevels-1
-    self.choices={}
-    self.state="playing"
-    self:PresentTalent()
-    if self.pendingLevels==0 then self.state=self.returnState end
 end
 
 function Dungeon:TrimDrops()
@@ -419,7 +364,6 @@ function Dungeon:Cast(skill)
     elseif skill=="blade" and p.bladeCd<=0 then
         p.bladeCd=6 self:Shoot("blade",p.aim,p.atk*2.2)
     end
-    self:PresentTalent()
 end
 
 function Dungeon:UpdateShots(dt)
