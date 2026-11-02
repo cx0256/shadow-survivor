@@ -4,6 +4,7 @@
 local Dungeon=require "Dungeon"
 ---@type SurvivorRulesAPI
 local Survival=require "Survival"
+---@type CombatTrialsAPI
 local Trials=require "CombatTrials"
 local passed=0
 local function check(value,message) assert(value,message) passed=passed+1 end

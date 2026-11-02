@@ -54,17 +54,17 @@ function Screens.Title(hud)
         weaponCards[#weaponCards+1]=T.ActionCard({
             T.Badge("0"..i,T.Weapon[i]),T.Label(w.name,16,T.Weapon[i]),
             T.Label(w.detail,12,C.muted)
-        },select,{id="starter-card-"..i,width=compact and "100%" or "31%",height=compact and 172 or 210,
+        },select,{id="starter-card-"..i,width=compact and "100%" or "31%",height=(compact and 172 or 210)+T.ButtonHeight()-42,
             flexGrow=1,flexShrink=0,padding=10,gap=8,borderColor=g.starter==i and T.Weapon[i] or C.line})
     end
     choices[#choices+1]=T.Row(weaponCards,{width="100%",flexWrap="wrap",alignItems="stretch",gap=7})
-    local body=T.Row({T.Panel(intro,{width=compact and "100%" or "36%",borderColor=C.gold,padding=compact and 14 or 22}),
-        UI.Panel{width=compact and "100%" or "61%",gap=10,children=choices}},
+    local body=T.Row({T.Panel(intro,{id="title-intro",width=compact and "100%" or "36%",minHeight=compact and 290 or nil,borderColor=C.gold,padding=compact and 14 or 22}),
+        UI.Panel{id="title-choices",width=compact and "100%" or "61%",gap=10,children=choices}},
         {alignItems="stretch",flexDirection=compact and "column" or "row",width="100%"})
     -- Row helper intentionally fixes row direction; explicitly set compact flow.
     body:SetStyle({flexDirection=compact and "column" or "row"})
-    return {body}, {T.Label("WASD 移动 · 空格翻滚 · E 引燃 · Q 切换角色",11,C.muted),
-        T.Button("签订契约 · 开始一局  [Enter]",function() g:Start() end,300,"start","primary")}
+    return {body}, {T.Label(T.TouchLayout() and "左侧拖动移动 · 自动攻击 · 点按技能" or "WASD 移动 · 空格翻滚 · E 引燃 · Q 切换角色",T.TouchUnits(11),C.muted),
+        T.Button(T.TouchLayout() and "开始一局" or "签订契约 · 开始一局  [Enter]",function() g:Start() end,300,"start","primary")}
 end
 
 ---@param hud table
@@ -89,10 +89,10 @@ function Screens.Shop(hud)
             feedback(hud,message)
         end,"100%","recipe-evolve-"..kind,ready and "primary" or nil)
         evolve:SetDisabled(not ready)
-        recipes[#recipes+1]=T.Panel({T.Label(recipe.name,16,T.Weapon[kind]),
+        recipes[#recipes+1]=T.ActionCard({T.Label(recipe.name,16,T.Weapon[kind]),
             T.Label("II 阶"..Dungeon.Weapons[kind].name.." + "..recipe.item,11,C.muted),
-            T.Label(recipe.desc,12,C.paper),T.Label(state,11,ready and C.gold or recipe.unlocked and C.jade or C.muted),
-            evolve},{id="recipe-card-"..kind,width=UI.GetWidth()>=840 and "31%" or "100%",flexGrow=1,padding=10,gap=7,
+            T.Label(recipe.desc,12,C.paper),T.Label(state,11,ready and C.gold or recipe.unlocked and C.jade or C.muted)},
+            evolve,{id="recipe-card-"..kind,width=UI.GetWidth()>=840 and "31%" or "100%",height=240+T.ButtonHeight()-42,flexGrow=1,padding=10,gap=7,
             borderColor=recipe.unlocked and C.jade or ready and C.gold or C.line})
     end
     local recipePanel=T.Panel({section("01","选择本局进化核心 · 每局一种"),
@@ -190,7 +190,8 @@ function Screens.Shop(hud)
         T.Panel(inventory,{width=wide and "33%" or "100%",padding=12,gap=8})},
         {alignItems="stretch",width="100%"})
     body:SetStyle({flexDirection=wide and "row" or "column"})
-    return {recipePanel,body},{T.Label("持有 "..g.gold.." 材料 · 利息最高+8 / 波",12,C.gold),
+    local sections=T.TouchLayout() and {body,recipePanel} or {recipePanel,body}
+    return sections,{T.Label("持有 "..g.gold.." 材料 · 利息最高+8 / 波",12,C.gold),
         T.Button("进入第 "..(g.wave+1).." 波  [Enter]",function() hud.message="" g:BeginWave() end,270,"next-wave","primary")}
 end
 

@@ -1,6 +1,6 @@
 # 暗影幸存者 · TapTap 制造
 
-面向闲暇短局的幸存者肉鸽。技术栈为 TapTap 制造 / UrhoX Lua 5.4；10月26日试玩反馈调整在本地完成，尚未重新提交远端构建。完整规则见 [DESIGN.md](DESIGN.md)。
+面向闲暇短局的幸存者肉鸽。技术栈为 TapTap 制造 / UrhoX Lua 5.4；V-20261102 已上线。11月3日手机界面迭代已完成本地验证，发布状态按实际回执记录。持续增长目标与数据口径见 [GROWTH.md](GROWTH.md)，本轮验证见 [MOBILE-VALIDATION-2026-11-03.md](MOBILE-VALIDATION-2026-11-03.md)。完整规则见 [DESIGN.md](DESIGN.md)。
 
 ## 一局怎么玩
 

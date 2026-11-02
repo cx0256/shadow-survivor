@@ -1,4 +1,10 @@
 -- Optional map objectives. Combat and wave-end economy remain in Survival.
+---@class CombatTrialsAPI
+---@field Init fun(g: table)
+---@field BeginWave fun(g: table)
+---@field CompletedBounty fun(g: table, item: table): boolean
+---@field Frame fun(g: table, dt: number)
+---@field Status fun(g: table): string
 local Trials={}
 function Trials.Init(g)
     g.trial={} g.trialWins=0 g.trialTimeSaved=0 g.lastTrial=nil

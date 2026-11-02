@@ -25,6 +25,7 @@ local Survival={}
 local Builds=require "Builds"
 ---@type RunDirectorAPI
 local Director=require "RunDirector"
+---@type CombatTrialsAPI
 local Trials=require "CombatTrials"
 Survival.Durations={20,25,30,35,40,45,50,60}
 -- Rotate through an encounter deck rather than rolling the same fodder type

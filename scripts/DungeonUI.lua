@@ -15,45 +15,57 @@ end
 
 function HUD:Init(game)
     self.game=game self.lastState="" self.lastChoice="" self.message=""
-    self.compact=UI.GetWidth()<600
+    self.compact=T.TouchLayout() or UI.GetWidth()<600
+    self.cssScale=T.CssScale()
     local small=self.compact
     self.hp=UI.ProgressBar{width="100%",height=7,value=1,borderRadius=0,fillColor=C.red,backgroundColor={48,25,26,255}}
-    self.health=T.Label("",small and 12 or 14,C.paper)
-    self.stage=T.Label("",small and 12 or 15,C.paper)
-    self.record=T.Label("",small and 10 or 12,C.muted)
-    self.comboLabel=T.Label("",small and 10 or 12,C.gold)
-    self.objective=T.Label("",small and 10 or 12,C.jade)
-    self.objective:SetStyle({id="trial-hud",width="100%",maxWidth=small and 182 or 250})
-    self.weaponLabel=T.Label("",10,C.muted)
+    self.health=T.Label("",small and T.TouchUnits(12) or 14,C.paper)
+    self.stage=T.Label("",small and T.TouchUnits(12) or 15,C.paper)
+    self.record=T.Label("",small and T.TouchUnits(10) or 12,C.muted)
+    self.comboLabel=T.Label("",small and T.TouchUnits(10) or 12,C.gold)
+    self.objective=T.Label("",small and T.TouchUnits(10) or 12,C.jade)
+    self.objective:SetStyle({id="trial-hud",width="100%"})
+    self.weaponLabel=T.Label("",T.TouchUnits(10),C.muted)
     self.hint=T.Label("",11,C.muted)
     self.skillButtons={} self.slots={}
     local controls={}
     for _,entry in ipairs({{"dash","空格 翻滚"},{"whirl","J 旋风"},{"blade","K 剑气"},{"burst","E 引燃"},{"potion","F 药水"}}) do
         local skill=entry[1]
         local b=T.Button(entry[2],function() game:Cast(skill) end,small and 62 or 82,"skill-"..skill)
+        if small then b:SetStyle({width=0,flexBasis=0,flexGrow=1,minWidth=0,paddingHorizontal=T.TouchUnits(2)}) end
         self.skillButtons[skill]=b controls[#controls+1]=b
     end
-    controls[#controls+1]=T.Button("暂停",function() if game.state=="playing" then game.state="paused" end end,small and 43 or 55,"pause")
-    self.muteButton=T.Button("静音",function() game.soundMuted=not game.soundMuted end,small and 43 or 55,"audio")
-    controls[#controls+1]=self.muteButton
+    local pause=T.Button("暂停",function() if game.state=="playing" then game.state="paused" end end,small and T.TouchUnits(48) or 55,"pause")
+    self.muteButton=T.Button("静音",function() game.soundMuted=not game.soundMuted end,small and T.TouchUnits(56) or 55,"audio")
+    if not small then controls[#controls+1]=pause controls[#controls+1]=self.muteButton end
     local slots={}
     for i=1,6 do
-        local name=T.Label("—",small and 10 or 11,C.muted,"center")
-        local box=UI.Panel{id="weapon-slot-"..i,width=small and 31 or 43,height=24,padding=3,
+        local name=T.Label("—",small and T.TouchUnits(10) or 11,C.muted,"center")
+        local box=UI.Panel{id="weapon-slot-"..i,width=small and T.TouchUnits(25) or 43,height=T.TouchUnits(24),padding=3,
             alignItems="center",justifyContent="center",backgroundColor=C.ink,borderColor=C.line,borderWidth=1,children={name}}
         self.slots[i]={name=name,box=box} slots[#slots+1]=box
     end
-    self.leftHUD=T.Panel({self.health,self.hp},{id="health-hud",width=small and 140 or 215,padding=8,gap=3,borderColor={93,59,48,255}})
-    self.rightHUD=T.Panel({self.stage,self.record,self.comboLabel,self.objective},{id="wave-hud",width=small and 200 or 268,padding=8,gap=3,borderColor={97,83,57,255}})
+    local healthContent={self.health,self.hp}
+    if small then healthContent[#healthContent+1]=self.weaponLabel end
+    self.leftHUD=T.Panel(healthContent,{id="health-hud",width=small and "40%" or 215,padding=8,gap=3,borderColor={93,59,48,255}})
+    self.rightHUD=T.Panel({self.stage,self.record,self.comboLabel,self.objective},{id="wave-hud",width=small and "58%" or 268,padding=8,gap=3,borderColor={97,83,57,255}})
     self.top=UI.Panel{position="absolute",top=8,left=8,right=8,flexDirection="row",justifyContent="space-between",alignItems="flex-start",gap=6,
         pointerEvents="box-none",children={self.leftHUD,self.rightHUD}}
-    self.bottom=UI.Panel{position="absolute",bottom=8,left=8,right=8,alignItems="center",gap=4,pointerEvents="box-none",children={
-        T.Row({T.Row(slots,{gap=3}),self.weaponLabel},{gap=8}),T.Row(controls,{gap=4,justifyContent="center"})}}
+    local bottomContent={}
+    if small then
+        bottomContent={T.Row(controls,{id="combat-skills",width="100%",gap=T.TouchUnits(4)}),
+            T.Row({T.Row(slots,{gap=T.TouchUnits(3)}),T.Row({pause,self.muteButton},{gap=T.TouchUnits(4)})},
+                {width="100%",justifyContent="space-between",flexWrap="wrap",gap=T.TouchUnits(4)})}
+    else
+        bottomContent={T.Row({T.Row(slots,{gap=3}),self.weaponLabel},{gap=8}),
+            T.Row(controls,{gap=4,justifyContent="center"})}
+    end
+    self.bottom=UI.Panel{position="absolute",bottom=8,left=8,right=8,alignItems="center",gap=4,pointerEvents="box-none",children=bottomContent}
     self.modal=UI.Panel{position="absolute",left=0,top=0,right=0,bottom=0,padding=8,backgroundColor={6,10,14,240},
         justifyContent="center",alignItems="center",pointerEvents="auto"}
     self.root=UI.Panel{width="100%",height="100%",pointerEvents="box-none",children={
-        UI.SafeAreaView{width="100%",height="100%",pointerEvents="box-none",children={self.top,self.bottom,self.modal}}}}
-    UI.SetRoot(self.root)
+        UI.SafeAreaView{width="100%",height="100%",nativeMenuInset=true,pointerEvents="box-none",children={self.top,self.bottom,self.modal}}}}
+    UI.SetRoot(self.root,true)
     self:Update()
 end
 
@@ -88,10 +100,25 @@ function HUD:BuildModal()
         children={UI.Panel{width="100%",padding=12,gap=12,children=body}}}
     if g.state=="shop" and self.message~="" then children[#children+1]=T.Label(self.message,12,C.gold) end
     children[#children+1]=T.Rule()
-    children[#children+1]=T.Row(footer,{id="menu-actions",width="100%",justifyContent="space-between",flexWrap="wrap",gap=8})
+    for _,action in ipairs(footer) do
+        if type(action.props.onClick)=="function" then
+            action:SetStyle({maxWidth="100%"})
+            if UI.GetWidth()<600 then action:SetStyle({width="100%"}) end
+        end
+    end
+    local actions=T.Row(footer,{id="menu-actions",width="100%",justifyContent="space-between",flexWrap="wrap",gap=8})
+    if UI.GetWidth()<600 then
+        actions:SetStyle({flexDirection="column",alignItems="stretch",flexWrap="no-wrap"})
+        for _,action in ipairs(footer) do
+            if type(action.props.text)=="string" and type(action.props.onClick)~="function" then
+                action:SetStyle({whiteSpace="normal",width="100%"})
+            end
+        end
+    end
+    children[#children+1]=actions
     local menuHeight=UI.GetHeight()>UI.GetWidth() and (UI.GetHeight()-32) or math.min(760,UI.GetHeight()-32)
     self.frame=T.Panel(children,{id="menu-frame",width=math.min(1120,UI.GetWidth()-32),height=menuHeight,
-        padding=UI.GetWidth()<600 and 12 or 20,gap=10,borderColor=C.gold,backgroundColor=C.panel})
+        maxWidth="100%",maxHeight="100%",padding=UI.GetWidth()<600 and 12 or 20,gap=10,borderColor=C.gold,backgroundColor=C.panel})
     self.modal:AddChild(self.frame)
 end
 
@@ -115,8 +142,8 @@ end
 
 function HUD:Update()
     local g,p=self.game,self.game.player
-    local compact=UI.GetWidth()<600
-    if compact~=self.compact then self:Init(g) return end
+    local compact=T.TouchLayout() or UI.GetWidth()<600
+    if compact~=self.compact or math.abs(T.CssScale()-self.cssScale)>0.001 then self:Init(g) return end
     local key=table.concat({g.state,g.gold,g.shopRevision,g.starter,g.role,g.forgeVouchers,g.recipeRevision or 0,
         UI.GetWidth(),UI.GetHeight(),g.soundMuted and 1 or 0},":")
     if self.lastChoice~=key or self.lastState~=g.state then
@@ -137,7 +164,7 @@ function HUD:Update()
     if (g.counterTime or 0)>0 then energy=energy..string.format("\n反击就绪 ×1.8 · %.1fs",g.counterTime) end
     self.comboLabel:SetText(energy) self.comboLabel:SetFontColor((burstReady or g.overdriveTime>0) and C.gold or C.muted)
     self.objective:SetText(Trials.Status(g))
-    self.muteButton:SetText(g.soundMuted and "开声音" or "静音")
+    self.muteButton:SetText(g.soundMuted and (compact and "开声" or "开声音") or "静音")
     local recipes={}
     local slashProgress=g.weaponEvolutionProgress and g.weaponEvolutionProgress[1] or 0
     for kind,name in ipairs({"回斩"..math.floor(slashProgress).."/3","追魂","蔓延"}) do
@@ -145,21 +172,21 @@ function HUD:Update()
     end
     self.weaponLabel:SetText(#recipes>0 and table.concat(recipes," / ") or (#g.loadout.." / 6"))
     self.weaponLabel:SetFontColor(#recipes>0 and C.jade or C.muted)
-    self.weaponLabel:SetStyle({maxWidth=compact and 112 or 240})
+    self.weaponLabel:SetStyle({maxWidth=compact and "100%" or 240})
     for i,slot in ipairs(self.slots) do
         local w=g.loadout[i]
         slot.name:SetText(w and (({"剑","弓","杖"})[w.kind].." "..T.Tiers[w.tier]) or "—")
         slot.name:SetFontColor(w and T.Weapon[w.kind] or C.line)
         slot.box:SetBorderColor(w and T.Rarity[w.tier] or C.line)
     end
-    self.skillButtons.dash:SetText(p.dashCd>0 and string.format("翻滚 %.1f",p.dashCd) or "空格 翻滚")
-    self.skillButtons.whirl:SetText(p.whirlCd>0 and string.format("旋风 %.1f",p.whirlCd) or "J 旋风")
-    self.skillButtons.blade:SetText(p.bladeCd>0 and string.format("剑气 %.1f",p.bladeCd) or "K 剑气")
+    self.skillButtons.dash:SetText(p.dashCd>0 and string.format("翻滚 %.1f",p.dashCd) or (compact and "翻滚" or "空格 翻滚"))
+    self.skillButtons.whirl:SetText(p.whirlCd>0 and string.format("旋风 %.1f",p.whirlCd) or (compact and "旋风" or "J 旋风"))
+    self.skillButtons.blade:SetText(p.bladeCd>0 and string.format("剑气 %.1f",p.bladeCd) or (compact and "剑气" or "K 剑气"))
     self.skillButtons.burst:SetText(g.overdriveTime>0 and string.format("狂热 %.1f",g.overdriveTime)
         or g.burstRecovery>0 and string.format("引燃 %.1f",g.burstRecovery)
-        or burstReady and "E 引燃！" or ("引燃 "..g.frenzyCharge.."/8"))
+        or burstReady and (compact and "引燃！" or "E 引燃！") or ("引燃 "..g.frenzyCharge.."/8"))
     self.skillButtons.burst:SetBorderColor(burstReady and C.gold or C.line)
-    self.skillButtons.potion:SetText("F 药水 ×"..p.potions)
+    self.skillButtons.potion:SetText((compact and "药水 " or "F 药水 ×")..p.potions)
     self.skillButtons.dash:SetDisabled(p.dashCd>0) self.skillButtons.whirl:SetDisabled(p.whirlCd>0)
     self.skillButtons.blade:SetDisabled(p.bladeCd>0) self.skillButtons.potion:SetDisabled(p.potions<=0 or p.hp>=p.maxHp)
     self.skillButtons.burst:SetDisabled(not burstReady)

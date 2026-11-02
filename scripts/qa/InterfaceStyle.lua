@@ -2,8 +2,19 @@
 -- layout/style traces, not screenshots of the GPU renderer.
 require "main"
 local UI=require "urhox-libs/UI"
+local T=require "DungeonTheme"
 local checks=0
 local function check(ok,message) assert(ok,message) checks=checks+1 end
+local function touchTarget(r,id)
+    local dpr=math.max(1,graphics:GetDPR())
+    if math.min(graphics:GetWidth(),graphics:GetHeight())/dpr>=600 then return end
+    -- UI.Init has to run before GetWidth is meaningful. Compute here, rather
+    -- than at module load where an infinite scale could falsely pass a test.
+    local cssScale=graphics:GetWidth()/dpr/UI.GetWidth()
+    check(cssScale>0 and cssScale<10,"initialized UI has a finite scale")
+    print("[TouchTarget] "..cjson.encode({id=id,w=r.w*cssScale,h=r.h*cssScale}))
+    check(r.w*cssScale>=43 and r.h*cssScale>=43,"mobile action has a 44px touch target (one framebuffer pixel rounding): "..id)
+end
 
 ---@param widget Widget
 local function collect(widget,out,clip)
@@ -35,6 +46,7 @@ DungeonApp.onReady=function()
             check(r.w>20 and r.h>=35 and r.x>=-1 and r.x+r.w<=UI.GetWidth()+1,
                 "primary action fits width: "..name)
             check(r.y>=-1 and r.y+r.h<=UI.GetHeight()+1,"primary action stays visible: "..name)
+            touchTarget(r,primary)
         end
         local rows={} collect(hud.root,rows,false)
         for offset=1,#rows,8 do
@@ -54,7 +66,7 @@ DungeonApp.onReady=function()
             -- Yoga rounds each edge to framebuffer pixels. At narrow sizes a
             -- single pixel can exceed one UI unit; allow exactly that rounding.
             local pixel=UI.GetWidth()/graphics:GetWidth()
-            check(math.abs(a.h-42)<=pixel+0.01,"choice actions retain a consistent touch height")
+            check(math.abs(a.h-T.ButtonHeight())<=pixel+0.01,"choice actions retain a consistent touch height")
             check(a.x>=c.x and a.x+a.w<=c.x+c.w+1,"choice action fits its card width")
             check(math.abs(c.y+c.h-a.y-a.h-inset)<=2*pixel+0.01,"choice action anchors to card bottom")
             for _,child in ipairs(card:GetChildren()) do
@@ -79,6 +91,12 @@ DungeonApp.onReady=function()
         end
     end
     snapshot("title","start")
+    local intro=hud.root:FindById("title-intro")
+    local introRect=intro:GetAbsoluteLayoutForHitTest()
+    for _,child in ipairs(intro:GetChildren()) do
+        local r=child:GetAbsoluteLayoutForHitTest()
+        check(r.y>=introRect.y-1 and r.y+r.h<=introRect.y+introRect.h+1,"title introduction content stays inside its panel")
+    end
     alignedActions("starter-card-","starter-",3,10)
     g:Start()
     g.loadout={{kind=1,tier=4,cd=0,angle=0},{kind=2,tier=2,cd=0,angle=0},{kind=3,tier=3,cd=0,angle=0},
@@ -93,6 +111,15 @@ DungeonApp.onReady=function()
         local action=hud.root:FindById(id)
         local r=action:GetAbsoluteLayoutForHitTest()
         check(r.w>=35 and r.x>=0 and r.x+r.w<=UI.GetWidth()+1,"combat control stays within viewport: "..id)
+        check(r.y>=0 and r.y+r.h<=UI.GetHeight()+1,"combat control stays within viewport height: "..id)
+        touchTarget(r,id)
+        for _,otherId in ipairs({"skill-dash","skill-whirl","skill-blade","skill-burst","skill-potion","pause","audio"}) do
+            if id<otherId then
+                local other=hud.root:FindById(otherId):GetAbsoluteLayoutForHitTest()
+                check(r.x+r.w<=other.x+1 or other.x+other.w<=r.x+1 or r.y+r.h<=other.y+1 or other.y+other.h<=r.y+1,
+                    "combat actions do not overlap: "..id.." / "..otherId)
+            end
+        end
     end
     g.overdriveTime=0 g.frenzyCharge=8 g.burstRecovery=0
     snapshot("burst-ready","skill-burst")
@@ -104,6 +131,7 @@ DungeonApp.onReady=function()
         {type="item",item={name="远古风暴之心",desc="用生命换取高额攻速：这是较长说明的换行检查"},cost=12399,sold=false,locked=false}}
     g.shopRevision=g.shopRevision+1
     snapshot("shop","next-wave")
+    alignedActions("recipe-card-","recipe-evolve-",3,10)
     alignedActions("shop-card-","buy-",4,12)
     check(hud.root:FindById("buy-2").props.disabled,"sold card is visibly disabled")
     check(hud.root:FindById("lock-2").props.disabled,"sold card cannot be locked")
