@@ -51,9 +51,12 @@ DungeonApp.onReady=function()
             check(card~=nil and action~=nil,"choice card and action exist")
             local c=card:GetAbsoluteLayoutForHitTest()
             local a=action:GetAbsoluteLayoutForHitTest()
-            check(a.h>=41 and a.h<=43,"choice actions retain a consistent touch height")
+            -- Yoga rounds each edge to framebuffer pixels. At narrow sizes a
+            -- single pixel can exceed one UI unit; allow exactly that rounding.
+            local pixel=UI.GetWidth()/graphics:GetWidth()
+            check(math.abs(a.h-42)<=pixel+0.01,"choice actions retain a consistent touch height")
             check(a.x>=c.x and a.x+a.w<=c.x+c.w+1,"choice action fits its card width")
-            check(math.abs(c.y+c.h-a.y-a.h-inset)<=2,"choice action anchors to card bottom")
+            check(math.abs(c.y+c.h-a.y-a.h-inset)<=2*pixel+0.01,"choice action anchors to card bottom")
             for _,child in ipairs(card:GetChildren()) do
                 if child.props.position~="absolute" then
                     local r=child:GetAbsoluteLayoutForHitTest()

@@ -59,7 +59,7 @@ local ENEMIES = {
 }
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function distance(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
-local function hunterLocked(e) return e.kind=="hunter" and (e.windup>0 or e.charge>0) end
+local function chargeLocked(e) return (e.kind=="hunter" or e.kind=="boss") and (e.windup>0 or e.charge>0) end
 local function number(v,default,max)
     if type(v)~="number" or v~=v then return default end
     return clamp(math.floor(v),0,max or 100000000)
@@ -217,7 +217,10 @@ function Dungeon:Kill(e)
     if self.player.explode>0 then
         self:Effect(e.x,e.y,65,"fire")
         for _,other in ipairs(self.enemies) do
-            if not other.dead and distance(e,other)<=65+other.r then self:DamageEnemy(other,18*self.player.explode,false) end
+            if not other.dead and distance(e,other)<=65+other.r
+                and self:WallFraction(e.x,e.y,other.x,other.y,2)>=1 then
+                self:DamageEnemy(other,18*self.player.explode,false)
+            end
         end
     end
 end
@@ -421,7 +424,7 @@ function Dungeon:UpdateEnemy(e,dt)
     if e.dead then return end
     -- Keep the lock for the entire update, including the frame that a charge
     -- ends, so the later crowd separation cannot move its final contact point.
-    e.laneLocked=hunterLocked(e)
+    e.laneLocked=chargeLocked(e)
     e.hit=math.max(0,e.hit-dt) e.born=e.born+dt
     if e.burnTime>0 then
         local active=math.min(dt,e.burnTime)
@@ -487,13 +490,20 @@ function Dungeon:UpdateEnemy(e,dt)
             if e.windup<=0 then e.charge=0.55 end
             return
         elseif e.charge>0 then
-            e.charge=e.charge-dt
-            self:Move(e,e.chargeX*420*dt,e.chargeY*420*dt)
+            local travel=math.min(420*math.min(dt,e.charge),e.chargeDistance)
+            e.x=e.x+e.chargeX*travel e.y=e.y+e.chargeY*travel
+            e.chargeDistance=math.max(0,e.chargeDistance-travel)
+            e.charge=math.max(0,e.charge-dt)
+            if e.chargeDistance<=0.0001 then e.charge=0 end
             if distance(e,p)<e.r+p.r+7 then self:Hurt(e.atk*1.4) end
             return
         elseif e.bossCd<=0 then
             e.bossCd=e.hp<e.maxHp/2 and 2.3 or 3.5
             e.windup=0.85 e.chargeX=math.cos(a) e.chargeY=math.sin(a)
+            local reach=420*0.55
+            e.chargeDistance=reach*self:WallFraction(e.x,e.y,
+                e.x+e.chargeX*reach,e.y+e.chargeY*reach,e.r)
+            e.laneLocked=true e.kickX=0 e.kickY=0
             return
         end
     end
@@ -524,9 +534,21 @@ function Dungeon:UpdateEnemy(e,dt)
 end
 
 function Dungeon:Update(dt,mx,my)
+    -- Consume all elapsed time in safe collision steps, including at 15/20 FPS.
+    -- Stop immediately at a menu or terminal state; shopping never catches up.
+    if dt<=0 then return end
+    if self.state~="playing" then self.time=self.time+dt return end
+    local steps=math.max(1,math.ceil(dt/0.034))
+    local step=dt/steps
+    for _=1,steps do
+        self:Step(step,mx,my)
+        if self.state~="playing" then break end
+    end
+end
+
+function Dungeon:Step(dt,mx,my)
     self.time=self.time+dt
     if self.state~="playing" then return end
-    dt=math.min(dt,0.034)
     self.runTime=self.runTime+dt
     self.counterTime=math.max(0,self.counterTime-dt)
     self.counterRecovery=math.max(0,self.counterRecovery-dt)

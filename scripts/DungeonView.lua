@@ -395,9 +395,10 @@ function View.Draw(vg,g)
     end
     nvgRestore(vg)
     if g.touchActive and g.state=="playing" then
-        circle(vg,g.stickX,g.stickY,45,{165,194,215,22})
-        ring(vg,g.stickX,g.stickY,45,{165,194,215,80},2)
-        circle(vg,g.stickX+g.stickMX*30,g.stickY+g.stickMY*30,17,{179,215,228,135})
+        local unit=1/layout.scale -- same screen-space radius as touch input
+        circle(vg,g.stickX,g.stickY,45*unit,{165,194,215,22})
+        ring(vg,g.stickX,g.stickY,45*unit,{165,194,215,80},2*unit)
+        circle(vg,g.stickX+g.stickMX*30*unit,g.stickY+g.stickMY*30*unit,17*unit,{179,215,228,135})
     end
     if g.bannerTime>0 and g.state=="playing" then
         rect(vg,290,110,380,32,{14,11,10,195}) text(vg,480,126,g.banner,17,{230,202,144})

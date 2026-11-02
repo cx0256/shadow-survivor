@@ -99,6 +99,20 @@ function HUD:Notify(message)
     self.message=message or "" self.lastState=""
 end
 
+-- Input positions are framebuffer pixels; hit-test rectangles use UI units.
+-- Leave the lower-left letterbox usable in portrait and exclude HUD controls.
+function HUD:CanStartMovement(x,y)
+    local ux=x/graphics:GetWidth()*UI.GetWidth()
+    local uy=y/graphics:GetHeight()*UI.GetHeight()
+    if self.game.state~="playing" or ux<0 or ux>UI.GetWidth()*0.48
+        or uy<UI.GetHeight()*0.5 or uy>UI.GetHeight() then return false end
+    for _,widget in ipairs({self.top,self.bottom}) do
+        local r=widget:GetAbsoluteLayoutForHitTest()
+        if ux>=r.x and ux<=r.x+r.w and uy>=r.y and uy<=r.y+r.h then return false end
+    end
+    return true
+end
+
 function HUD:Update()
     local g,p=self.game,self.game.player
     local compact=UI.GetWidth()<600

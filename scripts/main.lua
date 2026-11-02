@@ -20,7 +20,7 @@ DungeonApp={game=Dungeon.New({}),testing=false,ui={},onReady=function() end,onFr
 local vg=nil
 ---@type table
 local hud={}
-local stick={id=-1,x=0,y=0,mx=0,my=0}
+local stick={id=-1,x=0,y=0,mx=0,my=0,px=0,py=0}
 
 local function LoadSave()
     local data={}
@@ -87,12 +87,14 @@ local function TouchMovement()
         local t=input:GetTouch(i)
         local x,y=View.ToArena(t.position.x,t.position.y)
         if stick.id==t.touchID then
-            local dx,dy=x-stick.x,y-stick.y
+            local dpr=math.max(1,graphics:GetDPR())
+            local dx,dy=(t.position.x-stick.px)/dpr,(t.position.y-stick.py)/dpr
             local length=math.sqrt(dx*dx+dy*dy)
             stick.mx=dx/math.max(45,length) stick.my=dy/math.max(45,length)
             found=true
-        elseif stick.id==-1 and x<350 and y>330 and y<550 and DungeonApp.game.state=="playing" then
+        elseif stick.id==-1 and hud:CanStartMovement(t.position.x,t.position.y) then
             stick.id=t.touchID stick.x=x stick.y=y stick.mx=0 stick.my=0 found=true
+            stick.px=t.position.x stick.py=t.position.y
         end
     end
     if not found then stick.id=-1 stick.mx=0 stick.my=0 end
