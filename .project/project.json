@@ -5,7 +5,7 @@
     "id": "1650865735"
   },
   "entry": "main.lua",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "taptap_publish": {
     "title": "暗影幸存者",
     "description": "《暗影幸存者》是一款短局生存肉鸽。带上剑、弓或法杖，在八波怪潮中走位求生。追击携宝怪、守住裂隙，完成目标后选择提前撤离，或留下继续赚取材料。通过波间商店购买装备、合成武器，打造血月回斩、追魂弹射或余烬蔓延进化流派，挑战最终首领。",
@@ -46,11 +46,11 @@
     "cover_vertical_url": "https://tapcode-sce.spark.xd.com/assets/game_material/暗影幸存者/COVER_VERTICAL_2026-10-27T00-18-42_01.png"
   },
   "metadata": {
-    "updated_at": "2026-11-03T00:10:27.042Z",
+    "updated_at": "2026-11-03T05:54:23.153Z",
     "promo_dependent_hash": "c484d7bb5ef663095d50f3feb4f588f6"
   },
   "test_qrcode": {
-    "url": "https://tapcode-sce.spark.xd.com/qrcode/m_5srf_1793664626900.png",
-    "generated_at": "2026-11-03T00:10:27.042Z"
+    "url": "https://tapcode-sce.spark.xd.com/qrcode/m_5srf_1793685263019.png",
+    "generated_at": "2026-11-03T05:54:23.153Z"
   }
 }
