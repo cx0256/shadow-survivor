@@ -134,6 +134,13 @@ DungeonApp.onReady=function()
     check(hud.message=="合成成功："..T.WeaponName(g.starter,2),
         "the shop confirms the resulting tier instead of the purchased tier")
     snapshot("first-shop-after-fusion","next-wave")
+    local nextWave=hud.root:FindById("next-wave")
+    nextWave.props.onClick(nextWave)
+    hud:Update()
+    check(g.state=="playing" and g.wave==2 and g.waveActive,
+        "the normal next-wave button resumes combat after the starter purchase")
+    check(g:RecipeStatus(g.starter).tier==2 and hud.message=="",
+        "the upgrade persists into wave two and the shop feedback clears")
     g:Start()
     g.loadout={{kind=1,tier=4,cd=0,angle=0},{kind=2,tier=2,cd=0,angle=0},{kind=3,tier=3,cd=0,angle=0},
         {kind=1,tier=2,cd=0,angle=0},{kind=2,tier=1,cd=0,angle=0},{kind=3,tier=1,cd=0,angle=0}}
@@ -148,6 +155,21 @@ DungeonApp.onReady=function()
     check(hud.lastChoice==modalKey and hud.record.props.text:find(tostring(g.gold),1,true)~=nil,
         "collecting materials updates the counter without rebuilding the hidden modal")
     UI.Layout()
+    local screenW,screenH=graphics:GetWidth(),graphics:GetHeight()
+    local moveX,moveY=math.floor(screenW*0.18),math.floor(screenH*0.64)
+    check(hud:CanStartMovement(moveX,moveY),"test finger starts in the movement zone")
+    local dash=hud.root:FindById("skill-dash"):GetAbsoluteLayoutForHitTest()
+    local dashX=math.floor((dash.x+dash.w/2)*screenW/UI.GetWidth())
+    local dashY=math.floor((dash.y+dash.h/2)*screenH/UI.GetHeight())
+    local function sendTouch(event,id,x,y)
+        local data=VariantMap() data["TouchID"]=id data["X"]=x data["Y"]=y
+        SendEvent(event,data)
+    end
+    sendTouch("TouchBegin",1,moveX,moveY)
+    sendTouch("TouchBegin",2,dashX,dashY)
+    sendTouch("TouchEnd",2,dashX,dashY)
+    sendTouch("TouchEnd",1,moveX,moveY)
+    check(g.player.dashCd>0,"a second finger can trigger the real dash button with a movement contact held")
     local a=hud.leftHUD:GetAbsoluteLayoutForHitTest() local b=hud.rightHUD:GetAbsoluteLayoutForHitTest()
     check(a.x+a.w<=b.x+1,"combat HUD clusters never overlap")
     for i=1,6 do check(hud.root:FindById("weapon-slot-"..i)~=nil,"all six weapon slots exist") end

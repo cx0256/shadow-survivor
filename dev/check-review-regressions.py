@@ -125,20 +125,84 @@ require "main" Start() DungeonApp.testing=true DungeonApp.game:Start()
 local checks=0
 local function check(ok,msg) assert(ok,msg) checks=checks+1 end
 local function frame() HandleDungeonUpdate("Update",{TimeStep={GetFloat=function() return 0.016 end}}) end
+local function variant(value) return {GetInt=function() return value end} end
+local function touchBegin(touch)
+    HandleDungeonTouchBegin("TouchBegin",{TouchID=variant(touch.touchID),
+        X=variant(touch.position.x),Y=variant(touch.position.y)})
+end
 for _,size in ipairs({{390,844,1},{780,1688,2},{1920,1080,1}}) do
     sw,sh,dpr=size[1],size[2],size[3] uw,uh=sw/dpr,sh/dpr
     check(hud:CanStartMovement(sw*0.2,sh*0.8),"lower-left blank area starts movement")
     check(not hud:CanStartMovement(sw*0.8,sh*0.8),"right side reserved for controls")
     check(not hud:CanStartMovement(sw*0.2,sh*0.2),"upper screen does not start movement")
     check(not hud:CanStartMovement(sw*0.2,sh-40*dpr),"bottom HUD cannot start movement")
-    touches={{touchID=1,position={x=sw*0.2,y=sh*0.8}}} input.numTouches=1 frame()
-    touches[1].position.x=touches[1].position.x+45*dpr frame()
+    touches={{touchID=2,position={x=sw*0.8,y=sh*0.8}}} input.numTouches=1 touchBegin(touches[1]) frame()
+    touches[1].position.x=sw*0.2 frame()
+    check(not DungeonApp.game.touchActive,"a drag from outside the movement zone cannot become the joystick")
+    touches[2]={touchID=1,position={x=sw*0.2,y=sh*0.8}}
+    input.numTouches=2 touchBegin(touches[2]) frame()
+    touches[2].position.x=touches[2].position.x+45*dpr frame()
     check(DungeonApp.game.touchActive and math.abs(DungeonApp.game.stickMX-1)<1e-8,"45 screen pixels gives full speed at each DPR")
+    HandleDungeonFocus("InputFocus",{Focus={GetBool=function() return false end}})
+    frame()
+    check(not DungeonApp.game.touchActive,"focus loss clears movement even if touch records persist")
+    input.numTouches=0 frame()
+    touches={{touchID=1,position={x=sw*0.2,y=sh*0.8}}} input.numTouches=1 touchBegin(touches[1]) frame()
+    touches[1].position.x=touches[1].position.x+45*dpr frame()
+    check(DungeonApp.game.touchActive and DungeonApp.game.stickMX==1,"a new touch can move after focus loss")
     input.numTouches=0 frame()
     check(not DungeonApp.game.touchActive and DungeonApp.game.stickMX==0,"release stops stick")
 end
 DungeonApp.game.state="paused"
 check(not hud:CanStartMovement(sw*0.2,sh*0.8),"pause blocks movement activation")
 print("[ReviewInput] "..checks.." checks passed (mock bindings)")
+
+-- A failed write truncates its destination just like opening a real FILE_WRITE handle.
+FILE_READ,FILE_WRITE=0,1
+local legacyPath="shadow-dungeon-v2.json"
+local files={[legacyPath]="old"}
+local decoded={old={runs=7,bestWave=3}}
+local paths={}
+local failWrite=true
+cjson={encode=function(value)
+    local encoded="valid-"..(#paths+1)
+    decoded[encoded]=value
+    return encoded
+end,decode=function(value) return assert(decoded[value],"invalid JSON") end}
+fileSystem.FileExists=function(_,path) return files[path]~=nil end
+File=function(path,mode)
+    if mode==FILE_WRITE then
+        files[path]=""
+        paths[#paths+1]=path
+    end
+    return {IsOpen=function() return true end,Close=function() end,
+        ReadString=function() return files[path] end,
+        WriteString=function(_,value)
+            files[path]=failWrite and "partial" or value
+            return not failWrite
+        end}
+end
+Start()
+DungeonApp.testing=false
+check(DungeonApp.game.save.runs==7,"existing legacy save is loaded")
+DungeonApp.game:Start()
+DungeonApp.game:Finish(false)
+frame()
+check(files[legacyPath]=="old" and DungeonApp.game.saveDirty,"failed save preserves prior progress and remains pending")
+failWrite=false
+for _=1,80 do frame() end
+check(not DungeonApp.game.saveDirty and #paths==2,"pending save retries without rewriting healthy frames")
+Start()
+check(DungeonApp.game.save.runs==8,"retry commits progress across restart")
+DungeonApp.game:Start()
+DungeonApp.game:Finish(false)
+frame()
+check(paths[2]~=paths[3],"completed saves alternate slots")
+Start()
+check(DungeonApp.game.save.runs==9,"newer slot wins on restart")
+files[paths[3]]="partial"
+Start()
+check(DungeonApp.game.save.runs==8,"corrupt newest slot falls back to the previous generation")
+print("[ReviewSave] interrupted write, retry, reload and fallback passed (mock bindings)")
 ''')
 print('PASS: Lua 5.4 regressions; native engine validation is separate.')

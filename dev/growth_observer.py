@@ -13,6 +13,7 @@ import subprocess
 import time
 
 CHINA = timezone(timedelta(hours=8))
+PLAYER_GOAL = 100_000
 METRICS = ('mini_device', 'mini_ret', 'mini_duration', 'mini_conversion', 'pv', 'launcher_button', 'position')
 TOPICS = {
     'stability': ('闪退', '黑屏', '卡死', '进不去', '无法进入'),
@@ -219,7 +220,7 @@ def analyze(responses, start, end, observed_day, review_scan_complete=True):
                          'server_highlights': duration.get('highlights', []) if duration else [],
                          'unit': 'unverified: min in field name conflicts with seconds in bundled cheatsheet'},
             'reviews': reviews, 'release_state': releases, 'unavailable_metrics': unavailable, 'decisions': decisions,
-            'goal_evidence': {'cumulative_unique_actual_players': None, 'over_10000_verified': False,
+            'goal_evidence': {'cumulative_unique_actual_players': None, 'exclusive_target': PLAYER_GOAL, 'target_verified': False,
                               'reason': 'Daily device counts and store PV do not prove lifetime unique actual players.'}}
 
 
@@ -301,7 +302,8 @@ def markdown(report):
              f'- 商店详情页浏览：{pv} PV；不是独立玩家数。',
              f"- 商店展示位：曝光 {position['impressions']}，点击 {position['clicks']}，平台记录的详情页转化 {position['detail_conversions']}。实际开玩人数另计。",
              f"- 本次评价：{report['reviews']['returned_unique_reviews']} 条去重记录；完整扫描：{'是' if report['reviews']['complete_scan'] else '否'}。",
-             '- 一万玩家目标：尚无累计实际去重玩家的直接证据，保持进行中。', '', '## 商店浏览来源', '']
+             f"- 玩家目标为超过 {report['goal_evidence']['exclusive_target']:,} 人。累计实际去重玩家数尚无直接证据。",
+             '', '## 商店浏览来源', '']
     traffic = report['store_traffic']
     if traffic['status'] == 'complete':
         lines += ['| 来源 | 浏览量 |', '| --- | ---: |']

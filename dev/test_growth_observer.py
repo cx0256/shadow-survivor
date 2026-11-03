@@ -35,14 +35,15 @@ class MetricSemantics(unittest.TestCase):
         self.assertEqual(r['new_devices']['known_sum'], 28)
         self.assertNotEqual(r['new_devices']['known_sum'], 4)
         self.assertIsNone(r['goal_evidence']['cumulative_unique_actual_players'])
-        self.assertFalse(r['goal_evidence']['over_10000_verified'])
+        self.assertEqual(r['goal_evidence']['exclusive_target'], 100_000)
+        self.assertFalse(r['goal_evidence']['target_verified'])
 
     def test_device_count_over_target_does_not_prove_players(self):
         d = device_rows()
-        d['data']['result']['series'][0]['values']['new_active_device_num'] = 11000
+        d['data']['result']['series'][0]['values']['new_active_device_num'] = 110_000
         r = analyze({'mini_device': d, 'reviews': []}, START, END, TODAY)
-        self.assertGreater(r['new_devices']['known_sum'], 10000)
-        self.assertFalse(r['goal_evidence']['over_10000_verified'])
+        self.assertGreater(r['new_devices']['known_sum'], 100_000)
+        self.assertFalse(r['goal_evidence']['target_verified'])
 
     def test_empty_unknown_and_explicit_zero_remain_different(self):
         empty = daily_counts(envelope({'series': []}), 'new_active_device_num', START, END)
