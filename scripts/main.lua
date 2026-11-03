@@ -144,10 +144,7 @@ function HandleDungeonKeyDown(eventType,eventData)
             if not game:RerollShop() then hud:Notify("材料不足，或所有商品已锁定") end
         else
             local index=key==KEY_1 and 1 or key==KEY_2 and 2 or key==KEY_3 and 3 or key==KEY_4 and 4 or 0
-            if index>0 then
-                local ok,message=game:BuyShop(index)
-                hud:Notify(ok and "购入成功" or message)
-            end
+            if index>0 then hud:BuyShop(index) end
         end
     elseif game.state=="paused" then
         if key==KEY_ESCAPE or key==KEY_P then game.state="playing" end

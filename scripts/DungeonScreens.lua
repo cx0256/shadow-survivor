@@ -126,20 +126,24 @@ function Screens.Shop(hud)
         end
         local buyText=offer.sold and "已购入" or g.gold<offer.cost and ("还差 "..(offer.cost-g.gold).." 材料") or ("购买 "..offer.cost.."  ["..i.."]")
         local buy=T.Button(buyText,function()
-            local ok,msg=g:BuyShop(index)
-            feedback(hud,ok and ("已购入："..title) or msg)
+            hud:BuyShop(index)
         end,"70%","buy-"..i,g.gold>=offer.cost and not offer.sold and "primary" or nil)
         buy:SetDisabled(offer.sold)
         local lock=T.Button(offer.locked and "◆ 锁定" or "锁定",function() g:LockOffer(index) end,"28%","lock-"..i)
         lock:SetDisabled(offer.sold)
-        cards[#cards+1]=T.ActionCard({
-            T.Row({T.Label(weapon and ("武器 / "..T.Tiers[offer.tier]) or "遗物 / 道具",10,accent),
-                T.Label(offer.sold and "SOLD" or offer.locked and "保留至下波" or (offer.cost.." 材料"),11,offer.locked and C.gold or C.muted)},
-                {justifyContent="space-between"}),
-            T.Label(title,18,offer.sold and C.muted or C.paper),T.Label(detail,12,C.muted),
-            T.Rule(accent),T.Label(statsLine,12,accent),T.Label(outcome,11,C.muted)
-        },T.Row({buy,lock},{justifyContent="space-between"}),
-        {id="shop-card-"..i,width=narrow and "100%" or "48%",minHeight=narrow and 242 or 270,
+        local starter=offer.starterDiscount and g.wave==1
+        local category=weapon and ("武器 / "..T.Tiers[offer.tier]) or "遗物 / 道具"
+        local content={T.Row({T.Label(starter and "首波补给" or category,10,accent),
+            T.Label(offer.sold and "已售出" or offer.locked and "保留至下波" or (offer.cost.." 材料"),11,offer.locked and C.gold or C.muted)},
+            {justifyContent="space-between"}),T.Label(title,18,offer.sold and C.muted or C.paper)}
+        if not starter then
+            content[#content+1]=T.Label(detail,12,C.muted)
+            content[#content+1]=T.Rule(accent)
+            content[#content+1]=T.Label(statsLine,12,accent)
+        end
+        if not offer.sold then content[#content+1]=T.Label(outcome,11,C.muted) end
+        cards[#cards+1]=T.ActionCard(content,T.Row({buy,lock},{justifyContent="space-between"}),
+        {id="shop-card-"..i,width=(starter or narrow) and "100%" or "48%",minHeight=starter and 170 or narrow and 242 or 270,
             flexGrow=1,padding=12,gap=8,borderColor=offer.locked and C.gold or C.line,
             opacity=offer.sold and 0.55 or 1})
     end
@@ -190,7 +194,8 @@ function Screens.Shop(hud)
         T.Panel(inventory,{width=wide and "33%" or "100%",padding=12,gap=8})},
         {alignItems="stretch",width="100%"})
     body:SetStyle({flexDirection=wide and "row" or "column"})
-    local sections=T.TouchLayout() and {body,recipePanel} or {recipePanel,body}
+    local stockFirst=T.TouchLayout() or g.wave==1
+    local sections=stockFirst and {body,recipePanel} or {recipePanel,body}
     return sections,{T.Label("持有 "..g.gold.." 材料 · 利息最高+8 / 波",12,C.gold),
         T.Button("进入第 "..(g.wave+1).." 波  [Enter]",function() hud.message="" g:BeginWave() end,270,"next-wave","primary")}
 end
@@ -230,12 +235,19 @@ function Screens.Result(hud)
     local recipeBadges={}
     for _,name in ipairs(recipes) do recipeBadges[#recipeBadges+1]=T.Badge(name,C.jade) end
     if #recipeBadges==0 then recipeBadges[1]=T.Label("尚未激活配方进化",12,C.muted) end
-    return {T.Row(stats,{flexWrap="wrap",alignItems="stretch"}),
+    local body={T.Row(stats,{flexWrap="wrap",alignItems="stretch"}),
         T.Panel({section("01","本局武装 · "..Builds.Roles[g.role].name),T.Row(weapons,{flexWrap="wrap"}),
             T.Label("狂热 "..g.burstCount.." 次 · 夺宝 "..g.bountyKills.." 次",13,C.muted),
             T.Label("完成目标 "..(g.trialWins or 0).." 次 · 精准闪避 "..(g.perfectDodges or 0).." 次 · 捷径节省 "..math.floor(g.trialTimeSaved or 0).." 秒",13,C.jade),
             T.Rule(),T.Label("本局进化核心",14,C.paper),T.Row(recipeBadges,{flexWrap="wrap"}),
-            T.Rule(),T.Label("收集的遗物",14,C.paper),T.Row(items,{flexWrap="wrap"})},{padding=18,gap=13})},
+            T.Rule(),T.Label("收集的遗物",14,C.paper),T.Row(items,{flexWrap="wrap"})},{padding=18,gap=13})}
+    if g.state=="dead" and g.wave==1 and g.save.bestWave<2 then
+        local move=T.TouchLayout() and "左下拖动移动，怪物靠近时点翻滚。" or "方向键移动，怪物靠近时按空格翻滚。"
+        table.insert(body,1,T.Panel({T.Label("再试一次",14,C.gold),
+            T.Label(move.."武器会自动攻击。撑过首波，就能用保底材料升级武器。",13,C.paper)},
+            {id="first-wave-retry-tip",borderColor=C.gold}))
+    end
+    return body,
         {T.Button("返回契约选择",function() g.state="title" end,210,"back-title"),
         T.Button("再来一局  [R]",function() g:Start() end,260,"restart","primary")}
 end

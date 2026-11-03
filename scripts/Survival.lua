@@ -2,7 +2,7 @@
 ---@field Init fun(g: table)
 ---@field Start fun(g: table)
 ---@field BeginWave fun(g: table): boolean
----@field Buy fun(g: table, index: number): boolean, string
+---@field Buy fun(g: table, index: number): boolean, string, number?
 ---@field Reroll fun(g: table): boolean
 ---@field RerollCost fun(g: table): number
 ---@field Lock fun(g: table, index: number)
@@ -28,6 +28,7 @@ local Director=require "RunDirector"
 ---@type CombatTrialsAPI
 local Trials=require "CombatTrials"
 Survival.Durations={20,25,30,35,40,45,50,60}
+local BASE_HARVEST=8
 -- Rotate through an encounter deck rather than rolling the same fodder type
 -- several times in a row. Later waves mix enemies with different jobs:
 -- bodies block space, bats flank, hunters commit to lanes, mages deny ground.
@@ -227,7 +228,16 @@ function Survival.OpenShop(g)
     g.state="shop"
     g.rolls=0
     for i=1,4 do
-        if not g.shop[i] or not g.shop[i].locked or g.shop[i].sold then g.shop[i]=Survival.GenerateOffer(g,i) end
+        if not g.shop[i] or not g.shop[i].locked or g.shop[i].sold then
+            local offer=Survival.GenerateOffer(g,i)
+            if g.wave==1 and i==1 and offer.recipeHint and offer.type=="weapon" then
+                -- The first wave pays at least eight materials even with zero kills.
+                -- Rerolls use GenerateOffer directly and charge the usual price.
+                offer.cost=BASE_HARVEST
+                offer.starterDiscount=true
+            end
+            g.shop[i]=offer
+        end
     end
     g.shopRevision=g.shopRevision+1
 end
@@ -244,7 +254,7 @@ function Survival.EndWave(g)
         if item.kind=="material" and not item.treasure then Survival.Pickup(g,item) end
     end
     local interest=math.min(8,math.floor(g.gold/10))
-    local harvest=8+g.player.harvest
+    local harvest=BASE_HARVEST+g.player.harvest
     g:AddGold(interest+harvest)
     g.lastWave={kills=g.waveKills,materials=g.waveIncome,interest=interest,harvest=harvest}
     g.enemies={} g.shots={} g.hazards={} g.drops={} g.melee={} g.particles={}
@@ -348,9 +358,11 @@ function Survival.Buy(g,index)
     local offer=g.shop[index]
     if not offer or offer.sold then return false,"已售出" end
     if g.gold<offer.cost then return false,"材料不足" end
+    local fusedTier
     if offer.type=="weapon" then
         local ok,reason=Survival.AddWeapon(g,offer.kind,offer.tier)
         if not ok then return false,reason end
+        if reason=="合成" then fusedTier=offer.tier+1 end
     else
         local p=g.player
         for stat,value in pairs(offer.item.mods) do
@@ -365,7 +377,7 @@ function Survival.Buy(g,index)
     end
     g.gold=g.gold-offer.cost offer.sold=true offer.locked=false
     g.shopRevision=g.shopRevision+1
-    return true,"购买成功"
+    return true,"购买成功",fusedTier
 end
 
 ---@param g table

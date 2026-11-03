@@ -26,6 +26,7 @@ function HUD:Init(game)
     self.objective=T.Label("",small and T.TouchUnits(10) or 12,C.jade)
     self.objective:SetStyle({id="trial-hud",width="100%"})
     self.weaponLabel=T.Label("",T.TouchUnits(10),C.muted)
+    self.weaponLabel:SetStyle({maxWidth=small and "100%" or 240})
     self.hint=T.Label("",11,C.muted)
     self.skillButtons={} self.slots={}
     local controls={}
@@ -91,7 +92,7 @@ function HUD:BuildModal()
         body,footer=Screens.Result(self)
         title=g.state=="win" and "契约完成" or "契约中断"
         kicker=g.state=="win" and "SURVIVED / 生存成功" or "FALLEN / 本局结束"
-        subtitle=g.state=="win" and "你走出了阴影。下一局，换一种生存方式。" or "换一套武器，再挑战一次。"
+        subtitle=g.state=="win" and "你走出了阴影。下一局，换一种生存方式。" or "准备好就再挑战一次。"
     end
     ---@type Widget[]
     local children={T.Header(kicker,title,subtitle),T.Rule(C.gold)}
@@ -126,6 +127,20 @@ function HUD:Notify(message)
     self.message=message or "" self.lastState=""
 end
 
+function HUD:BuyShop(index)
+    local ok,message,fusedTier=self.game:BuyShop(index)
+    if ok then
+        local offer=self.game.shop[index]
+        if fusedTier then
+            message="合成成功："..T.WeaponName(offer.kind,fusedTier)
+        else
+            local title=offer.type=="weapon" and T.WeaponName(offer.kind,offer.tier) or offer.item.name
+            message="已购入："..title
+        end
+    end
+    self:Notify(message)
+end
+
 -- Input positions are framebuffer pixels; hit-test rectangles use UI units.
 -- Leave the lower-left letterbox usable in portrait and exclude HUD controls.
 function HUD:CanStartMovement(x,y)
@@ -144,14 +159,18 @@ function HUD:Update()
     local g,p=self.game,self.game.player
     local compact=T.TouchLayout() or UI.GetWidth()<600
     if compact~=self.compact or math.abs(T.CssScale()-self.cssScale)>0.001 then self:Init(g) return end
-    local key=table.concat({g.state,g.gold,g.shopRevision,g.starter,g.role,g.forgeVouchers,g.recipeRevision or 0,
-        UI.GetWidth(),UI.GetHeight(),g.soundMuted and 1 or 0},":")
+    local key=g.state
+    if g.state~="playing" then
+        key=table.concat({g.state,g.gold,g.shopRevision,g.starter,g.role,g.forgeVouchers,g.recipeRevision or 0,
+            UI.GetWidth(),UI.GetHeight(),g.soundMuted and 1 or 0},":")
+    end
     if self.lastChoice~=key or self.lastState~=g.state then
         if self.lastState~=g.state and g.state~="shop" then self.message="" end
         self.lastChoice=key self.lastState=g.state self:BuildModal()
     end
     self.top:SetVisible(g.state=="playing" or g.state=="paused") self.bottom:SetVisible(g.state=="playing")
-    self.hp:SetValue(p.hp/p.maxHp)
+    local healthRatio=p.hp/p.maxHp
+    if self.hp:GetValue()~=healthRatio then self.hp:SetValue(healthRatio) end
     self.health:SetText("生命  "..math.ceil(p.hp).." / "..p.maxHp)
     self.health:SetFontColor(p.hp/p.maxHp<0.3 and C.red or C.paper)
     self.stage:SetText("第 "..g.wave.." / 8 波    "..math.ceil(g.waveTime).."s")
@@ -163,7 +182,11 @@ function HUD:Update()
     for _,e in ipairs(g.enemies) do if e.bounty and not e.dead then energy=energy.."  ·  夺宝 "..math.ceil(e.escapeTime).."s" break end end
     if (g.counterTime or 0)>0 then energy=energy..string.format("\n反击就绪 ×1.8 · %.1fs",g.counterTime) end
     self.comboLabel:SetText(energy) self.comboLabel:SetFontColor((burstReady or g.overdriveTime>0) and C.gold or C.muted)
-    self.objective:SetText(Trials.Status(g))
+    local objective=Trials.Status(g)
+    if g.state=="playing" and g.wave==1 and g.save.bestWave<2 and g.runTime<4 then
+        objective=T.TouchLayout() and "左下拖动躲避\n武器会自动攻击" or "WASD / 方向键移动\n武器会自动攻击"
+    end
+    self.objective:SetText(objective)
     self.muteButton:SetText(g.soundMuted and (compact and "开声" or "开声音") or "静音")
     local recipes={}
     local slashProgress=g.weaponEvolutionProgress and g.weaponEvolutionProgress[1] or 0
@@ -172,12 +195,12 @@ function HUD:Update()
     end
     self.weaponLabel:SetText(#recipes>0 and table.concat(recipes," / ") or (#g.loadout.." / 6"))
     self.weaponLabel:SetFontColor(#recipes>0 and C.jade or C.muted)
-    self.weaponLabel:SetStyle({maxWidth=compact and "100%" or 240})
     for i,slot in ipairs(self.slots) do
         local w=g.loadout[i]
         slot.name:SetText(w and (({"剑","弓","杖"})[w.kind].." "..T.Tiers[w.tier]) or "—")
         slot.name:SetFontColor(w and T.Weapon[w.kind] or C.line)
-        slot.box:SetBorderColor(w and T.Rarity[w.tier] or C.line)
+        local border=w and T.Rarity[w.tier] or C.line
+        if slot.box.props.borderColor~=border then slot.box:SetBorderColor(border) end
     end
     self.skillButtons.dash:SetText(p.dashCd>0 and string.format("翻滚 %.1f",p.dashCd) or (compact and "翻滚" or "空格 翻滚"))
     self.skillButtons.whirl:SetText(p.whirlCd>0 and string.format("旋风 %.1f",p.whirlCd) or (compact and "旋风" or "J 旋风"))
@@ -185,7 +208,8 @@ function HUD:Update()
     self.skillButtons.burst:SetText(g.overdriveTime>0 and string.format("狂热 %.1f",g.overdriveTime)
         or g.burstRecovery>0 and string.format("引燃 %.1f",g.burstRecovery)
         or burstReady and (compact and "引燃！" or "E 引燃！") or ("引燃 "..g.frenzyCharge.."/8"))
-    self.skillButtons.burst:SetBorderColor(burstReady and C.gold or C.line)
+    local burstBorder=burstReady and C.gold or C.line
+    if self.skillButtons.burst.props.borderColor~=burstBorder then self.skillButtons.burst:SetBorderColor(burstBorder) end
     self.skillButtons.potion:SetText((compact and "药水 " or "F 药水 ×")..p.potions)
     self.skillButtons.dash:SetDisabled(p.dashCd>0) self.skillButtons.whirl:SetDisabled(p.whirlCd>0)
     self.skillButtons.blade:SetDisabled(p.bladeCd>0) self.skillButtons.potion:SetDisabled(p.potions<=0 or p.hp>=p.maxHp)

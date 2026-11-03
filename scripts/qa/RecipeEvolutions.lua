@@ -56,7 +56,21 @@ DungeonApp.onReady=function()
     g.starter=2
     check(not Survival.GenerateOffer(g,1).recipeHint,"another chosen core stops unusable starter recipe supply")
 
-    -- The guaranteed supply uses normal prices and respects existing locks.
+    -- Finishing the first wave with no drops still affords a real fusion.
+    for kind=1,3 do
+        local firstShop=game(kind)
+        Survival.EndWave(firstShop)
+        check(firstShop.gold==8 and firstShop.shop[1].cost==8,"first wave base payout covers starter offer")
+        check(firstShop.shop[1].starterDiscount and firstShop.shop[1].kind==kind,"starter offer matches equipped weapon")
+        check(firstShop:BuyShop(1) and firstShop.gold==0 and firstShop:RecipeStatus(kind).tier==2,
+            "starter purchase reaches tier II without a kill or voucher")
+    end
+    local firstReroll=game(1)
+    Survival.EndWave(firstReroll)
+    check(firstReroll:RerollShop() and firstReroll.shop[1].cost==16 and not firstReroll.shop[1].starterDiscount,
+        "refreshing an unlocked starter offer does not repeat the discount")
+
+    -- Regular recipe supply uses normal prices and respects existing locks.
     for kind=1,3 do
         g=game(kind) g.state="shop" g.waveActive=false g.gold=1000
         local offer=Survival.GenerateOffer(g,1)

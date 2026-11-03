@@ -98,12 +98,56 @@ DungeonApp.onReady=function()
         check(r.y>=introRect.y-1 and r.y+r.h<=introRect.y+introRect.h+1,"title introduction content stays inside its panel")
     end
     alignedActions("starter-card-","starter-",3,10)
+    g.save.bestWave=0
+    g:Start()
+    g:Finish(false)
+    snapshot("first-wave-defeat","restart")
+    local retryTip=hud.root:FindById("first-wave-retry-tip")
+    check(retryTip~=nil,"first-wave defeat shows a concrete retry tip")
+    local tipBounds=retryTip:GetAbsoluteLayoutForHitTest()
+    local resultViewport=hud.root:FindById("menu-scroll"):GetAbsoluteLayoutForHitTest()
+    check(tipBounds.y>=resultViewport.y-1 and tipBounds.y+tipBounds.h<=resultViewport.y+resultViewport.h+1,
+        "retry tip stays visible without scrolling")
+    local restart=hud.root:FindById("restart")
+    restart.props.onClick(restart)
+    hud:Update()
+    check(g.state=="playing" and g.wave==1 and g.save.bestWave==1
+        and hud.objective.props.text:find("武器会自动攻击",1,true)~=nil,
+        "first-wave retry repeats the control hint after recording the defeat")
+    g.save.bestWave=2
+    hud:Update()
+    check(hud.objective.props.text:find("武器会自动攻击",1,true)==nil,
+        "experienced players see the wave objective immediately")
+    g.save.bestWave=1
+    g.waveTime=0.001
+    g:Update(0.02,0,0)
+    snapshot("first-shop","next-wave")
+    local upgrade=hud.root:FindById("buy-1")
+    local target=upgrade:GetAbsoluteLayoutForHitTest()
+    local viewport=hud.root:FindById("menu-scroll"):GetAbsoluteLayoutForHitTest()
+    check(target.y>=viewport.y-1 and target.y+target.h<=viewport.y+viewport.h+1,
+        "starter upgrade is visible without scrolling")
+    local wallet=g.gold
+    upgrade.props.onClick(upgrade)
+    check(g.gold==wallet-8 and g:RecipeStatus(g.starter).tier==2,
+        "first shop action buys the matching tier II upgrade")
+    check(hud.message=="合成成功："..T.WeaponName(g.starter,2),
+        "the shop confirms the resulting tier instead of the purchased tier")
+    snapshot("first-shop-after-fusion","next-wave")
     g:Start()
     g.loadout={{kind=1,tier=4,cd=0,angle=0},{kind=2,tier=2,cd=0,angle=0},{kind=3,tier=3,cd=0,angle=0},
         {kind=1,tier=2,cd=0,angle=0},{kind=2,tier=1,cd=0,angle=0},{kind=3,tier=1,cd=0,angle=0}}
     g.player.hp=21 g.player.level=12 g.gold=12345 g.kills=1481 g.overdriveTime=3.5
     g.combo=24
     snapshot("combat")
+    hud:Update()
+    check(not UI.IsLayoutDirty(),"an unchanged combat frame does not invalidate native layout")
+    local modalKey=hud.lastChoice
+    g.gold=g.gold+1
+    hud:Update()
+    check(hud.lastChoice==modalKey and hud.record.props.text:find(tostring(g.gold),1,true)~=nil,
+        "collecting materials updates the counter without rebuilding the hidden modal")
+    UI.Layout()
     local a=hud.leftHUD:GetAbsoluteLayoutForHitTest() local b=hud.rightHUD:GetAbsoluteLayoutForHitTest()
     check(a.x+a.w<=b.x+1,"combat HUD clusters never overlap")
     for i=1,6 do check(hud.root:FindById("weapon-slot-"..i)~=nil,"all six weapon slots exist") end
