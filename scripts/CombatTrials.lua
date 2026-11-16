@@ -19,6 +19,7 @@
 ---@field ResolveRisk fun(g: table): number
 ---@field RiskReceipt fun(g: table): string?
 local Trials={}
+local RewardAds=require "RewardAds"
 ---@type RunContentAPI
 local Content=require "RunContent"
 function Trials.Init(g)
@@ -32,6 +33,7 @@ function Trials.CanPlanRisk(g)
         and g.wave+1>=rule.fromWave and g.wave+1<=rule.toWave and g.player.potions>0
 end
 function Trials.ToggleRisk(g)
+    if RewardAds.Locked(g) then return false end
     if g.state~="shop" or g.settled or g.waveActive or g.riskUsed then return false end
     if not g.riskPlanned and not Trials.CanPlanRisk(g) then return false end
     g.riskPlanned=not g.riskPlanned

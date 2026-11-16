@@ -9,6 +9,7 @@ local Content=require "RunContent"
 local Trials=require "CombatTrials"
 ---@type DungeonModuleAPI
 local Dungeon=require "Dungeon"
+local RewardAds=require "RewardAds"
 local Screens={}
 local C=T.C
 
@@ -350,14 +351,29 @@ function Screens.Shop(hud)
     if g.wave==1 and progressPanel then
         table.insert(cards,math.min(2,#cards+1),progressPanel)
     end
+    ---@type Widget[]
     local stock={section("02",stockTitle),T.Row(cards,{flexWrap="wrap",alignItems="stretch"}),
         T.Row({rerollHint,T.Button("刷新 "..g:RerollCost().."  [R]",function()
             if not g:RerollShop() then feedback(hud,"材料不足，或所有商品已锁定") end
         end,190,"reroll")},{id="shop-reroll-row",flexWrap="wrap",alignItems="flex-start"})}
+    local ad=RewardAds.View(g)
+    if ad.visible then
+        local button=T.Button(ad.text,function()
+            if g.rewardAd.credits>0 then
+                local _,message=g:FreeRerollShop() feedback(hud,message)
+            else
+                local ok,message=g:RequestRewardAd() feedback(hud,ok and "" or message)
+            end
+        end,"100%","reward-ad")
+        button:SetDisabled(ad.disabled)
+        stock[#stock+1]=button
+        stock[#stock+1]=T.Label(ad.hint,11,C.muted,nil,"reward-ad-hint")
+    end
     ---@type Widget[]
     local inventory={section("03","随身武装  "..#g.loadout.." / 6"),
         T.Label("点按切换模式",11,C.muted),
         T.Button(g.autoFuse and "购入：合成优先" or "购入：扩充槽位",function()
+            if g:ShopLocked() then return end
             g.autoFuse=not g.autoFuse g.shopRevision=g.shopRevision+1
         end,"100%","fusion-mode"),
         T.Label("同类武器：多目标优先分散\n只有一个可打目标时仍集火",11,C.muted),

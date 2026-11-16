@@ -1,5 +1,6 @@
 -- Normal movement, skills and economy; the policy pursues visible map goals.
 require "qa/Engagement"
+---@type fun()
 local compare=DungeonApp.onReady
 DungeonApp.onReady=function()
     for starter=1,3 do

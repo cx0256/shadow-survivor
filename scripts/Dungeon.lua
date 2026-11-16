@@ -46,6 +46,7 @@ local Trials=require "CombatTrials"
 ---@type WeaponEvolutionsAPI
 local WeaponEvolutions=require "WeaponEvolutions"
 local ProgressSave=require "ProgressSave"
+local RewardAds=require "RewardAds"
 local Dungeon = {}
 Dungeon.__index = Dungeon
 
@@ -171,6 +172,9 @@ end
 function Dungeon:BeginWave() return Survival.BeginWave(self) end
 function Dungeon:BuyShop(index) return Survival.Buy(self,index) end
 function Dungeon:RerollShop() return Survival.Reroll(self) end
+function Dungeon:FreeRerollShop() return Survival.FreeReroll(self) end
+function Dungeon:RequestRewardAd() return RewardAds.Request(self) end
+function Dungeon:ShopLocked() return RewardAds.Locked(self) end
 function Dungeon:RerollCost() return Survival.RerollCost(self) end
 function Dungeon:LockOffer(index) Survival.Lock(self,index) end
 function Dungeon:SellWeapon(index) return Survival.Sell(self,index) end
@@ -347,6 +351,7 @@ function Dungeon:Finish(cleared)
     if cleared then self.defeatSource=false
     elseif self.player.hp>0 then self.defeatSource="abandon" end
     self.settled=true
+    RewardAds.EndRun(self)
     self.state=cleared and "win" or "dead"
     Trials.ResolveRisk(self)
     self.save.runs=self.save.runs+1
@@ -630,6 +635,7 @@ function Dungeon:Update(dt,mx,my)
     -- Consume all elapsed time in safe collision steps, including at 15/20 FPS.
     -- Stop immediately at a menu or terminal state; shopping never catches up.
     if dt<=0 then return end
+    RewardAds.Update(self,dt)
     if self.state~="playing" then self.time=self.time+dt return end
     local steps=math.max(1,math.ceil(dt/0.034))
     local step=dt/steps

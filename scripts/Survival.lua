@@ -3,6 +3,7 @@
 ---@field Start fun(g: table)
 ---@field BeginWave fun(g: table): boolean
 ---@field Buy fun(g: table, index: number): boolean, string, number?
+---@field FreeReroll fun(g: table): boolean, string
 ---@field Reroll fun(g: table): boolean
 ---@field RerollCost fun(g: table): number
 ---@field Lock fun(g: table, index: number)
@@ -29,6 +30,7 @@
 -- Short-run survivor rules. Combat stays in Dungeon; this module owns the
 -- wave/shop economy and the six independent weapon slots.
 local Survival={}
+local RewardAds=require "RewardAds"
 ---@type {Roles: table[], Apply: fun(g: table), Merge: fun(g: table, index: number): boolean}
 local Builds=require "Builds"
 ---@type RunDirectorAPI
@@ -81,6 +83,7 @@ function Survival.Init(g)
     g.items={}
     g.rolls=0
     g.shopRevision=0
+    RewardAds.Init(g)
     g.earnedGold=0
     g.waveKills=0
     g.waveIncome=0
@@ -135,6 +138,7 @@ end
 
 ---@param g table
 function Survival.BeginWave(g)
+    if RewardAds.Locked(g) then return false end
     if g.settled or g.waveActive then return false end
     if g.wave>0 and g.state~="shop" then return false end
     g.wave=g.wave+1
@@ -231,6 +235,7 @@ end
 
 ---@param g table
 function Survival.ClaimForge(g,kind)
+    if RewardAds.Locked(g) then return false,"广告请求中，请稍候" end
     if g.state~="shop" or g.forgeVouchers<=0 then return false,"没有可领取的夺宝武器" end
     kind=kind or g.starter
     if type(kind)~="number" or kind<1 or kind>3 or kind%1~=0 then return false,"请选择剑、弓或法杖" end
@@ -450,6 +455,7 @@ end
 
 ---@param g table
 function Survival.Buy(g,index)
+    if RewardAds.Locked(g) then return false,"广告请求中，请稍候" end
     if g.state~="shop" then return false,"商店未开放" end
     local offer=g.shop[index]
     if not offer or offer.sold then return false,"已售出" end
@@ -482,25 +488,53 @@ end
 ---@param g table
 function Survival.RerollCost(g) return 2+g.wave+g.rolls*2 end
 ---@param g table
+---@return table[]
+local function refreshedOffers(g)
+    local offers={}
+    for i,offer in ipairs(g.shop) do
+        if offer.locked then offers[i]=offer
+        else
+            local generated=Survival.GenerateOffer(g,i)
+            assert(type(generated)=="table" and (generated.type=="weapon" or generated.type=="item"),"invalid shop offer")
+            offers[i]=generated
+        end
+    end
+    return offers
+end
 function Survival.Reroll(g)
-    if g.state~="shop" then return false end
+    if g.state~="shop" or RewardAds.Locked(g) then return false end
     local cost=Survival.RerollCost(g)
-    local unlocked=false
-    for _,offer in ipairs(g.shop) do if not offer.locked then unlocked=true end end
-    if not unlocked or g.gold<cost then return false end
-    g.gold=g.gold-cost g.rolls=g.rolls+1
-    for i,offer in ipairs(g.shop) do if not offer.locked then g.shop[i]=Survival.GenerateOffer(g,i) end end
+    if not RewardAds.CanRefresh(g) or g.gold<cost then return false end
+    local ok,offers=pcall(refreshedOffers,g)
+    if not ok or type(offers)~="table" then return false end
+    g.shop=offers g.gold=g.gold-cost g.rolls=g.rolls+1
     g.shopRevision=g.shopRevision+1
     return true
 end
+function Survival.FreeReroll(g)
+    local state=g.rewardAd
+    if g.state~="shop" or g.settled or RewardAds.Locked(g) or not state or state.credits<=0 then
+        return false,"没有可用的免费刷新"
+    end
+    if not RewardAds.CanRefresh(g) then return false,"先解锁至少一件商品" end
+    local ok,offers=pcall(refreshedOffers,g)
+    if not ok or type(offers)~="table" then return false,"刷新暂不可用，机会已保留" end
+    -- Generate everything before changing the shop or spending the credit.
+    g.shop=offers state.credits=state.credits-1
+    state.message="已使用免费刷新"
+    g.shopRevision=g.shopRevision+1
+    return true,"已使用免费刷新"
+end
 ---@param g table
 function Survival.Lock(g,index)
+    if RewardAds.Locked(g) then return end
     local offer=g.shop[index]
     if g.state~="shop" or not offer or offer.sold then return end
     offer.locked=not offer.locked g.shopRevision=g.shopRevision+1
 end
 ---@param g table
 function Survival.Sell(g,index)
+    if RewardAds.Locked(g) then return false end
     if g.state~="shop" or #g.loadout<=1 or not g.loadout[index] then return false end
     local w=table.remove(g.loadout,index)
     g.gold=g.gold+math.floor((13+g.wave*3+(w.tier-1)*18)*0.5)

@@ -38,7 +38,7 @@ for module in ('Counterplay', 'ObjectiveRules', 'CameraRules'):
     lua.execute('cjson={encode=function() return "{}" end}')  # Diagnostic payloads only.
     lua.execute(f'require("qa/{module}")')
 # RecipeEvolutions exercises real render callbacks and belongs to native Iteration.
-for module in ('SwordRegression', 'EnemyPressure', 'EngagementRules'):
+for module in ('SwordRegression', 'EnemyPressure', 'EngagementRules', 'RewardAdRules'):
     lua = runtime()
     lua.execute('package.loaded.main=true; DungeonApp={}; cjson={encode=function() return "{}" end}')
     lua.execute(f'require("qa/{module}"); DungeonApp.onReady()')

@@ -245,6 +245,13 @@ function HUD:BuildModal()
     self.frame=T.Panel(children,{id="menu-frame",width=math.min(1120,UI.GetWidth()-32),height=menuHeight,
         maxWidth="100%",maxHeight="100%",padding=shortLandscape and 8 or UI.GetWidth()<600 and 12 or 20,
         gap=shortLandscape and 6 or 10,borderColor=C.gold,backgroundColor=C.panel})
+    if g.state=="shop" and g:ShopLocked() then
+        local function disableActions(widget)
+            if type(widget.props.onClick)=="function" then widget:SetDisabled(true) end
+            for _,child in ipairs(widget:GetChildren()) do disableActions(child) end
+        end
+        disableActions(self.frame)
+    end
     T.ApplyMenuTypography(self.frame)
     self.modal:AddChild(self.frame)
     if scrollY>0 then

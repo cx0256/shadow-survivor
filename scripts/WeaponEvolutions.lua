@@ -1,6 +1,7 @@
 -- Short-run recipe goals: upgraded weapon + relic + a treasure voucher.
 -- This module never creates recursive attacks, extra projectiles, or DOT ticks.
 local Recipes={}
+local RewardAds=require "RewardAds"
 ---@type table[]
 Recipes.Definitions={
     {kind=1,name="血月回斩",item="狂战护符",desc="每3次剑出手，周身回斩造成75%剑伤害\n触发间隔至少0.45秒"},
@@ -58,6 +59,7 @@ end
 ---@param g table
 ---@param route string
 function Recipes.SelectSwordRoute(g,route)
+    if RewardAds.Locked(g) then return false,"广告请求中，请稍候" end
     if g.state~="shop" or g.settled then return false,"在商店选择剑路线" end
     if not validRoute(1,route) or route==nil then return false,"请选择有效的剑路线" end
     if #g.recipeUnlocks>0 then return false,"本局核心已确定，下局可更换路线" end
@@ -74,6 +76,7 @@ end
 ---@param kind number
 ---@param route string?
 function Recipes.Evolve(g,kind,route)
+    if RewardAds.Locked(g) then return false,"广告请求中，请稍候" end
     if not valid(kind) or not validRoute(kind,route) then return false,"请选择有效的武器配方" end
     if g.state~="shop" or g.settled then return false,"请在波间商店进化" end
     local status=Recipes.Status(g,kind,route)

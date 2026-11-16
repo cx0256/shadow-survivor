@@ -13,6 +13,7 @@ local View=require "DungeonView"
 local HUD=require "DungeonUI"
 local SFX=require "CombatAudio"
 local ProgressSave=require "ProgressSave"
+local RewardAds=require "RewardAds"
 local audioRunTime=0
 local SAVE_PATH="shadow-dungeon-v2.json"
 local saveGeneration,saveRetry=0,0
@@ -56,6 +57,7 @@ function Start()
     local saved,generation=ProgressSave.Load(SAVE_PATH)
     saveGeneration,saveRetry=generation,0
     DungeonApp.game=Dungeon.New(saved)
+    RewardAds.SetHost(DungeonApp.game,sdk)
     SFX.Init()
     -- Keep UI native to Maker; raw NanoVG is reserved for arena/game effects.
     UI.Init({theme="default-dark",scale=UI.Scale.DEFAULT,
@@ -75,6 +77,7 @@ function Start()
 end
 
 function Stop()
+    RewardAds.EndRun(DungeonApp.game)
     SaveProgress()
     UI.Shutdown()
     SFX.Stop()
@@ -157,6 +160,7 @@ function HandleDungeonKeyDown(eventType,eventData)
     local key=eventData["Key"]:GetInt()
     local game=DungeonApp.game
     if key==KEY_M then game.soundMuted=not game.soundMuted return end
+    if game.state=="shop" and game:ShopLocked() then return end
     if game.state=="title" then
         if key==KEY_Q then game.role=game.role%4+1 end
         if key==KEY_1 then game:SetWeapon(1) elseif key==KEY_2 then game:SetWeapon(2) elseif key==KEY_3 then game:SetWeapon(3) end

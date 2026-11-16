@@ -1,4 +1,5 @@
 local Builds={}
+local RewardAds=require "RewardAds"
 Builds.Roles={
     {name="均衡者",desc="没有额外加成，适合混合武器",damage={1,1,1},hp=0,harvest=0,pickup=0},
     {name="近卫",desc="剑伤害+40%；弓与法杖伤害-20%",damage={1.4,0.8,0.8},hp=0,harvest=0,pickup=0},
@@ -13,6 +14,7 @@ function Builds.Apply(g)
 end
 ---@param g table
 function Builds.Merge(g,index)
+    if RewardAds.Locked(g) then return false end
     if g.state~="shop" then return false end
     local w=g.loadout[index]
     if not w or w.tier>=4 then return false end
