@@ -2,6 +2,7 @@
 -- arena coordinates. Rendering consumes these exact swept blade angles.
 local Feel={}
 Feel.HalfArc=1.30
+Feel.HeavyHalfArc=0.65
 
 function Feel.Init(g)
     g.melee={} g.particles={} g.sfx={} g.soundMuted=false
@@ -52,10 +53,12 @@ function Feel.Sword(g,w,angle,stats)
     -- overlapping swings. Windup -> sweep -> recovery remains visible.
     w.swingIndex=(w.swingIndex or 0)+1
     local direction=w.swingIndex%2==1 and 1 or -1
-    local duration=math.min(0.24,stats.cooldown*0.8)
-    local swing={age=0,duration=duration,windup=duration*0.13,sweepTime=duration*0.62,
-        angle=angle,halfArc=Feel.HalfArc,direction=direction,progress=0,
-        bladeAngle=angle-direction*Feel.HalfArc,range=stats.range,damage=stats.damage,
+    local heavy=stats.heavy==true
+    local duration=math.min(heavy and 0.36 or 0.24,stats.cooldown*0.8)
+    local halfArc=heavy and Feel.HeavyHalfArc or Feel.HalfArc
+    local swing={age=0,duration=duration,windup=duration*(heavy and 0.42 or 0.13),sweepTime=duration*(heavy and 0.33 or 0.62),
+        angle=angle,halfArc=halfArc,direction=direction,progress=0,heavy=heavy,
+        bladeAngle=angle-direction*halfArc,range=stats.range,damage=stats.damage,
         hits={},x=g.player.x,y=g.player.y,slot=w}
     w.swing=swing
     g.melee[#g.melee+1]=swing
@@ -86,7 +89,7 @@ function Feel.UpdateSwords(g,dt)
                     if d<=s.range+e.r and offset+pad>=lo and offset-pad<=hi
                         and g:WallFraction(s.x,s.y,e.x,e.y,2)>=1 then
                         s.hits[e]=true
-                        g:DamageEnemy(e,s.damage,true,{x=s.x,y=s.y,knockback=49})
+                        g:DamageEnemy(e,s.damage,true,{x=s.x,y=s.y,knockback=s.heavy and 65 or 49})
                     end
                 end
             end

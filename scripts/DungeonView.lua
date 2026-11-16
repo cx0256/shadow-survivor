@@ -4,6 +4,8 @@
 ---@field palette table<string, number[]>
 ---@type table<string, DungeonSprite>
 local Sprites=require "Sprites"
+---@type ArenaCameraAPI
+local Camera=require "ArenaCamera"
 local View={}
 local function color(c,alpha) return nvgRGBA(c[1],c[2],c[3],alpha or c[4] or 255) end
 local function rect(vg,x,y,w,h,c)
@@ -59,28 +61,26 @@ local function drawTrial(vg,g)
         for _,drop in ipairs(g.drops) do
             if drop.treasure and not drop.collected then treasure=true break end
         end
-        local c=treasure and {230,173,86} or gate.armed and {142,225,197} or {190,169,119}
+        local c=treasure and {230,173,86} or {142,225,197}
         circle(vg,gate.x,gate.y,gate.r,{c[1],c[2],c[3],22})
         ring(vg,gate.x,gate.y,gate.r,{c[1],c[2],c[3],180},2)
         ring(vg,gate.x,gate.y,gate.r-8+math.sin(g.time*3)*2,{c[1],c[2],c[3],90},1)
         line(vg,gate.x-8,gate.y+4,gate.x,gate.y-5,c,2)
         line(vg,gate.x,gate.y-5,gate.x+8,gate.y+4,c,2)
-        local label=gate.armed and "圈内停留0.6秒 · 结束本波" or "先离开光圈，再返回撤离"
+        local label=gate.departing and "正在撤离 · 留在圈内" or "撤离圈 · 可提前结束本波"
         text(vg,math.max(165,math.min(795,gate.x)),math.max(112,gate.y-gate.r-14),label,13,c)
         if treasure then text(vg,gate.x,math.min(514,gate.y+gate.r+14),"宝箱尚未拾取",12,{235,181,100}) end
     end
 end
 
-function View.Layout()
-    local dpr=math.max(1,graphics:GetDPR())
-    local lw,lh=graphics:GetWidth()/dpr,graphics:GetHeight()/dpr
-    local scale=math.min(lw/960,lh/624)
-    return {w=lw,h=lh,dpr=dpr,scale=scale,ox=(lw-960*scale)/2,oy=(lh-624*scale)/2}
+function View.Layout(g,bounds)
+    local playerX=g and (g.state=="playing" or g.state=="paused") and g.player.x or nil
+    return Camera.Layout(graphics:GetWidth(),graphics:GetHeight(),graphics:GetDPR(),playerX,bounds,
+        playerX and g.player.y or nil)
 end
 
-function View.ToArena(x,y)
-    local l=View.Layout()
-    return (x/l.dpr-l.ox)/l.scale,(y/l.dpr-l.oy)/l.scale
+function View.ToArena(x,y,layout)
+    return Camera.World(layout or View.Layout(),x,y)
 end
 
 -- Compile adjacent pixels into runs once. The richer enemy grids need fewer
@@ -224,7 +224,15 @@ local function drawEnemy(vg,e,g)
         ring(vg,e.x,e.y,e.r+3,{255,210,90,180},2)
         text(vg,e.x,headY-29-lift,"携宝 "..math.ceil(e.escapeTime).."s",13,{255,218,110})
     end
+    if e.challengeGuard then
+        ring(vg,e.x,e.y,e.r+4,{218,181,112,180},2)
+        text(vg,e.x,headY-29-lift,"护卫",12,{255,218,110})
+    end
     if e.burnTime>0 then circle(vg,e.x+7,e.y-16,4,{247,118,42,180}) end
+    if e.bossRecovery>0 then
+        ring(vg,e.x,e.y,e.r+5,{150,226,198,190},2)
+        text(vg,e.x,headY-27-lift,"反击窗口",13,{174,240,211})
+    end
     if e.hp<e.maxHp then
         local w=e.kind=="boss" and 72 or 34
         rect(vg,e.x-w/2,headY-9-lift,w,4,{31,14,14})
@@ -292,7 +300,14 @@ local function drawPlayer(vg,g)
 end
 
 local function drawSwordSweep(vg,g,s)
-    if s.age<s.windup then return end
+    if s.age<s.windup then
+        if s.heavy then
+            local reach=s.range*g:WallFraction(s.x,s.y,s.x+math.cos(s.angle)*s.range,s.y+math.sin(s.angle)*s.range,2)
+            line(vg,s.x,s.y-10,s.x+math.cos(s.angle)*reach,s.y-10+math.sin(s.angle)*reach,{122,203,245,130},2)
+            ring(vg,s.x,s.y,12+10*s.age/s.windup,{122,203,245,150},2)
+        end
+        return
+    end
     local fade=1-math.max(0,(s.age-s.windup-s.sweepTime)/(s.duration-s.windup-s.sweepTime))
     local from=math.max(0,s.progress-0.42)
     local points={}
@@ -305,22 +320,30 @@ local function drawSwordSweep(vg,g,s)
     nvgBeginPath(vg) nvgMoveTo(vg,points[1].x,points[1].y)
     for i=2,#points do nvgLineTo(vg,points[i].x,points[i].y) end
     for i=#points,1,-1 do nvgLineTo(vg,points[i].ix,points[i].iy) end
-    nvgClosePath(vg) nvgFillColor(vg,nvgRGBA(235,198,119,math.floor(65*fade))) nvgFill(vg)
+    nvgClosePath(vg)
+    nvgFillColor(vg,s.heavy and nvgRGBA(122,203,245,math.floor(90*fade)) or nvgRGBA(235,198,119,math.floor(65*fade)))
+    nvgFill(vg)
     nvgBeginPath(vg) nvgMoveTo(vg,points[1].x,points[1].y)
     for i=2,#points do nvgLineTo(vg,points[i].x,points[i].y) end
-    nvgStrokeWidth(vg,4) nvgStrokeColor(vg,nvgRGBA(255,235,177,math.floor(230*fade))) nvgStroke(vg)
+    nvgStrokeWidth(vg,s.heavy and 6 or 4)
+    nvgStrokeColor(vg,s.heavy and nvgRGBA(187,230,255,math.floor(230*fade)) or nvgRGBA(255,235,177,math.floor(230*fade)))
+    nvgStroke(vg)
 end
 
-function View.Draw(vg,g)
-    local layout=View.Layout()
+function View.Draw(vg,g,bounds)
+    local layout=View.Layout(g,bounds)
     nvgBeginFrame(vg,layout.w,layout.h,layout.dpr)
     rect(vg,0,0,layout.w,layout.h,{8,7,7})
+    nvgSave(vg)
+    local bounded=layout.zoomed or layout.fitted
+    if bounded then nvgScissor(vg,layout.x,layout.y,layout.vw,layout.vh) end
     nvgTranslate(vg,layout.ox,layout.oy) nvgScale(vg,layout.scale,layout.scale)
     nvgSave(vg)
     -- Subtle world-only impact motion; HUD and buttons remain stable.
     nvgTranslate(vg,math.sin(g.time*95)*g.shake,math.cos(g.time*83)*g.shake*0.65)
     View.Room(vg,g)
-    nvgScissor(vg,48,96,864,432)
+    if bounded then nvgIntersectScissor(vg,24,64,912,480)
+    else nvgIntersectScissor(vg,48,96,864,432) end
     drawTrial(vg,g)
     for _,h in ipairs(g.hazards) do
         circle(vg,h.x,h.y-10,h.r,{215,68,58,45})
@@ -394,14 +417,31 @@ function View.Draw(vg,g)
         text(vg,f.x,f.y,f.text,size,{f.color[1],f.color[2],f.color[3],math.floor(math.min(1,f.life*2)*255)})
     end
     nvgRestore(vg)
-    if g.touchActive and g.state=="playing" then
-        local unit=1/layout.scale -- same screen-space radius as touch input
-        circle(vg,g.stickX,g.stickY,45*unit,{165,194,215,22})
-        ring(vg,g.stickX,g.stickY,45*unit,{165,194,215,80},2*unit)
-        circle(vg,g.stickX+g.stickMX*30*unit,g.stickY+g.stickMY*30*unit,17*unit,{179,215,228,135})
-    end
-    if g.bannerTime>0 and g.state=="playing" then
+    if not bounded and g.bannerTime>0 and g.state=="playing" then
         rect(vg,290,110,380,32,{14,11,10,195}) text(vg,480,126,g.banner,17,{230,202,144})
+    end
+    nvgRestore(vg)
+    for _,marker in ipairs(Camera.Markers(g,layout)) do
+        local c=marker.kind=="danger" and {249,120,100} or marker.kind=="reward" and {241,204,123} or {145,225,193}
+        circle(vg,marker.x,marker.y,10,{8,10,12,220})
+        nvgSave(vg) nvgTranslate(vg,marker.x,marker.y) nvgRotate(vg,marker.angle)
+        nvgBeginPath(vg) nvgMoveTo(vg,7,0) nvgLineTo(vg,-4,-5) nvgLineTo(vg,-4,5) nvgClosePath(vg)
+        nvgFillColor(vg,color(c)) nvgFill(vg) nvgRestore(vg)
+        local x=marker.x+(marker.side=="left" and 30 or marker.side=="right" and -30 or 0)
+        local y=marker.y+(marker.side=="top" and 21 or marker.side=="bottom" and -21 or 0)
+        rect(vg,x-18,y-9,36,18,{8,10,12,220}) text(vg,x,y,marker.label,11,c)
+    end
+    if bounded and g.bannerTime>0 and g.state=="playing" then
+        rect(vg,layout.x+4,layout.noticeY+(layout.landscape and 2 or 4),layout.vw-8,
+            layout.landscape and 18 or 38,{14,11,10,210})
+        nvgFontFace(vg,"dungeon") nvgFontSize(vg,12) nvgTextAlign(vg,NVG_ALIGN_CENTER+NVG_ALIGN_TOP)
+        nvgFillColor(vg,nvgRGBA(230,202,144,255))
+        nvgTextBox(vg,layout.x+8,layout.noticeY+(layout.landscape and 3 or 8),layout.vw-16,g.banner)
+    end
+    if g.touchActive and g.state=="playing" then
+        local x,y=g.stickScreenX,g.stickScreenY
+        circle(vg,x,y,45,{165,194,215,22}) ring(vg,x,y,45,{165,194,215,80},2)
+        circle(vg,x+g.stickMX*30,y+g.stickMY*30,17,{179,215,228,135})
     end
     nvgEndFrame(vg)
 end

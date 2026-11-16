@@ -31,9 +31,13 @@ def runtime():
 
 lua = runtime()
 lua.execute('print("[ExistingSimulation]", require("qa/Simulation"))')
-for module in ('Counterplay', 'CombatTrials'):
-    if (root / 'scripts' / 'qa' / f'{module}.lua').exists():
-        runtime().execute(f'require("qa/{module}")')
+for module in ('Counterplay', 'ObjectiveRules', 'CameraRules'):
+    # Required suites must fail loudly if moved or missing, rather than silently
+    # turning a renamed regression entry into a successful but incomplete run.
+    lua = runtime()
+    lua.execute('cjson={encode=function() return "{}" end}')  # Diagnostic payloads only.
+    lua.execute(f'require("qa/{module}")')
+# RecipeEvolutions exercises real render callbacks and belongs to native Iteration.
 for module in ('SwordRegression', 'EnemyPressure', 'EngagementRules'):
     lua = runtime()
     lua.execute('package.loaded.main=true; DungeonApp={}; cjson={encode=function() return "{}" end}')
@@ -130,7 +134,7 @@ local function touchBegin(touch)
     HandleDungeonTouchBegin("TouchBegin",{TouchID=variant(touch.touchID),
         X=variant(touch.position.x),Y=variant(touch.position.y)})
 end
-for _,size in ipairs({{390,844,1},{780,1688,2},{1920,1080,1}}) do
+for _,size in ipairs({{390,844,1},{780,1688,2},{1170,2532,3},{1920,1080,1}}) do
     sw,sh,dpr=size[1],size[2],size[3] uw,uh=sw/dpr,sh/dpr
     check(hud:CanStartMovement(sw*0.2,sh*0.8),"lower-left blank area starts movement")
     check(not hud:CanStartMovement(sw*0.8,sh*0.8),"right side reserved for controls")
@@ -143,6 +147,10 @@ for _,size in ipairs({{390,844,1},{780,1688,2},{1920,1080,1}}) do
     input.numTouches=2 touchBegin(touches[2]) frame()
     touches[2].position.x=touches[2].position.x+45*dpr frame()
     check(DungeonApp.game.touchActive and math.abs(DungeonApp.game.stickMX-1)<1e-8,"45 screen pixels gives full speed at each DPR")
+    local anchorX,anchorY=DungeonApp.game.stickScreenX,DungeonApp.game.stickScreenY
+    DungeonApp.game.player.x=850 frame()
+    check(DungeonApp.game.stickScreenX==anchorX and DungeonApp.game.stickScreenY==anchorY,
+        "moving the world camera cannot drag a held joystick away from its screen origin")
     HandleDungeonFocus("InputFocus",{Focus={GetBool=function() return false end}})
     frame()
     check(not DungeonApp.game.touchActive,"focus loss clears movement even if touch records persist")
@@ -164,6 +172,14 @@ local files={[legacyPath]="old"}
 local decoded={old={runs=7,bestWave=3}}
 local paths={}
 local failWrite=true
+local saveLogs={}
+local consolePrint=print
+print=function(message,...)
+    if type(message)=="string" and message:find("[DungeonSave]",1,true)==1 then
+        saveLogs[#saveLogs+1]=message
+    end
+    consolePrint(message,...)
+end
 cjson={encode=function(value)
     local encoded="valid-"..(#paths+1)
     decoded[encoded]=value
@@ -189,20 +205,40 @@ DungeonApp.game:Start()
 DungeonApp.game:Finish(false)
 frame()
 check(files[legacyPath]=="old" and DungeonApp.game.saveDirty,"failed save preserves prior progress and remains pending")
+check(#saveLogs==1 and saveLogs[1]:find("write_failed",1,true)~=nil,
+    "the first failure leaves one diagnostic with the failed operation")
+HandleDungeonFocus("InputFocus",{Focus={GetBool=function() return false end}})
+check(#saveLogs==1,"consecutive failed attempts do not flood diagnostics")
+DungeonApp.game:Start()
+check(DungeonApp.game.save.runs==8 and DungeonApp.game.saveDirty,
+    "starting another run must preserve progress queued for a save retry")
 failWrite=false
 for _=1,80 do frame() end
-check(not DungeonApp.game.saveDirty and #paths==2,"pending save retries without rewriting healthy frames")
+check(not DungeonApp.game.saveDirty and #paths==3,"pending save retries without rewriting healthy frames")
+check(#saveLogs==2 and saveLogs[2]:find("recovered",1,true)~=nil,"successful retry leaves one recovery diagnostic")
 Start()
 check(DungeonApp.game.save.runs==8,"retry commits progress across restart")
 DungeonApp.game:Start()
 DungeonApp.game:Finish(false)
 frame()
-check(paths[2]~=paths[3],"completed saves alternate slots")
+check(paths[3]~=paths[4],"completed saves alternate slots")
 Start()
 check(DungeonApp.game.save.runs==9,"newer slot wins on restart")
-files[paths[3]]="partial"
+files[paths[4]]="partial"
 Start()
 check(DungeonApp.game.save.runs==8,"corrupt newest slot falls back to the previous generation")
+DungeonApp.game:Start()
+DungeonApp.game:Finish(false)
+failWrite=true frame()
+DungeonApp.game:Start()
+failWrite=false
+HandleDungeonFocus("InputFocus",{Focus={GetBool=function() return false end}})
+check(DungeonApp.game.state=="paused" and not DungeonApp.game.saveDirty,
+    "backgrounding pauses combat and flushes a pending save without waiting for another frame")
+HandleDungeonFocus("InputFocus",{Focus={GetBool=function() return true end}})
+check(DungeonApp.game.state=="paused","foregrounding keeps combat paused until the player resumes")
+Start()
+check(DungeonApp.game.save.runs==9,"relaunch sees the progress flushed on focus loss")
 print("[ReviewSave] interrupted write, retry, reload and fallback passed (mock bindings)")
 ''')
 print('PASS: Lua 5.4 regressions; native engine validation is separate.')

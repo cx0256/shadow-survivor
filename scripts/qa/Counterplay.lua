@@ -119,5 +119,54 @@ g:Start()
 check(g.perfectDodges==0 and g.counterTime==0 and g.counterRecovery==0 and g.counterFlash==0,
     "restarting clears all counter progress and feedback")
 
+local feedbackChecks=0
+local function feedbackCheck(ok,message) check(ok,message) feedbackChecks=feedbackChecks+1 end
+for _,kind in ipairs({"skeleton","bat","zombie","mage","hunter","boss"}) do
+    g=game() g.player.hp=1
+    local enemy=g:SpawnEnemy(kind,g.player.x,g.player.y,false) enemy.attackCd=0
+    g:UpdateEnemy(enemy,0.01)
+    local title,tip=g:DefeatFeedback()
+    feedbackCheck(g.state=="dead" and g.defeatSource==kind.."_contact" and title and tip,
+        "actual enemy contact supplies its own fatal-hit feedback")
+end
+for _,kind in ipairs({"hunter","boss"}) do
+    g=game() g.player.hp=1
+    local enemy=g:SpawnEnemy(kind,g.player.x+50,g.player.y,false) enemy.bossCd=0
+    for _=1,150 do if g.state=="playing" then g:UpdateEnemy(enemy,0.01) end end
+    feedbackCheck(g.state=="dead" and g.defeatSource==kind.."_charge",
+        "a real warned charge is distinguished from ordinary contact")
+end
+g=game() g.player.hp=1
+local mage=g:SpawnEnemy("mage",g.player.x,g.player.y-150,false) mage.shootCd=0
+g:UpdateEnemy(mage,0.01)
+for _=1,100 do if g.state=="playing" then g:UpdateShots(0.01) end end
+feedbackCheck(g.state=="dead" and g.defeatSource=="mage_projectile",
+    "a projectile emitted by the real mage identifies the final hit")
+g=game() g.player.hp=1
+mage=g:SpawnEnemy("mage",g.player.x,g.player.y-150,false) mage.shootCd=0
+g:UpdateEnemy(mage,0.01) g.enemies={} g.shots={}
+tick(g,1)
+feedbackCheck(g.state=="dead" and g.defeatSource=="mage_hazard",
+    "the mage's real delayed ground circle has a distinct fatal source")
+g=game() g.player.invuln=1 g:Hurt(999,"hunter_charge")
+feedbackCheck(not g.defeatSource and g.state=="playing","immunity never records a supposed fatal hit")
+g.player.invuln=0 g:Cast("dash") g:Hurt(999,"boss_charge")
+feedbackCheck(not g.defeatSource and g.state=="playing","a successfully dodged attack cannot become a death reason")
+g=game() g:Hurt(10,"mage_projectile")
+feedbackCheck(not g.defeatSource,"a nonfatal hit does not claim to explain a later settlement")
+g:Finish(false)
+local title,tip=g:DefeatFeedback()
+feedbackCheck(g.defeatSource=="abandon" and title=="主动结束本局" and tip==nil,
+    "manually ending a living run never blames its previous attacker")
+g:Start()
+feedbackCheck(not g.defeatSource and g:DefeatFeedback()==nil and g.save.defeatSource==nil,
+    "retry discards the previous reason and does not persist combat feedback into progress")
+g.player.invuln=0 g:Hurt(999)
+feedbackCheck(g.defeatSource=="unknown" and g:DefeatFeedback(),"unattributed damage uses an honest generic fallback")
+g:Hurt(999,"hunter_charge") g:Finish(false)
+feedbackCheck(g.defeatSource=="unknown","duplicate settlement and later hits cannot replace the actual fatal source")
+g:Start() g:Finish(true)
+feedbackCheck(g:DefeatFeedback()==nil,"a victory never presents defeat advice")
+print("[DefeatFeedbackChecks] "..feedbackChecks.." real damage sources, dodge, immunity, abandonment and retry checks passed")
 print("[Counterplay] "..passed.." dodge and real counterattack checks passed")
 return passed

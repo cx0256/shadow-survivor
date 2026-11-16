@@ -1,9 +1,8 @@
 -- Short combat beats and visible build changes. No engine dependencies.
 local Director={}
-Director.Waves={
-    "骷髅潮", "蝠群突袭", "法师交叉火力", "重装围猎",
-    "追击与封锁", "暗影军团", "最后的围城", "首领决战",
-}
+---@type RunContentAPI
+local Content=require "RunContent"
+Director.Waves=Content.WaveNames
 
 ---@param g table
 function Director.Init(g)
@@ -56,36 +55,61 @@ end
 
 ---@param g table
 function Director.Formation(g)
-    local n=math.min(7+math.floor(g.wave/2),64-living(g))
+    local n=math.min(7+math.floor(g.wave/2),Content.Budget.enemies-living(g))
     local angle=math.random()*math.pi*2
-    local decks={
-        {"skeleton","bat","skeleton"},
-        {"hunter","bat","bat","skeleton"},
-        {"mage","skeleton","hunter","bat"},
-        {"zombie","skeleton","hunter","bat","mage"},
-        {"hunter","zombie","mage","bat","skeleton"},
-    }
-    local deck=decks[math.min(g.wave,#decks)]
+    local profile,themed=Content.Formation(g)
+    local deck=profile.decks and profile.decks[math.min(g.wave,#profile.decks)]
+        or g.wave==profile.openingWave and profile.openingDeck or profile.deck
+    local reinforced=false
+    local themedCount=0
+    ---@type {kind: string, fromWave: number, toWave: number, banner: string}?
+    local replacementRule=Content.Contracts[g.contract].replacement
+    if profile.direction=="horizontal" then angle=g.player.x<=480 and 0 or math.pi end
     for i=1,n do
         -- Approach as an arc with an escape side, rather than a full surround.
-        local a=angle+(i-(n+1)/2)*0.22
-        local radius=205+(i%2)*40
+        local a=angle+(i-(n+1)/2)*profile.arc
+        local kind=deck[(i-1)%#deck+1]
+        if profile.frontArc and kind==profile.frontKind then
+            a=angle+math.max(-profile.frontArc,math.min(profile.frontArc,a-angle))
+        end
+        local radius=profile.radii and (profile.radii[kind] or profile.radii.other)
+            or profile.baseRadius+(i%2)*profile.alternateRadius
         local x,y=g.player.x+math.cos(a)*radius,g.player.y+math.sin(a)*radius
         local clear=not g:HitsWall(x,y,24)
         for _,e in ipairs(g.enemies) do
             if not e.dead and (e.x-x)^2+(e.y-y)^2<(e.r+23)^2 then clear=false break end
         end
         if clear then
-            local kind=deck[(i-1)%#deck+1]
+            local replacement=false
+            if replacementRule and g.wave>=replacementRule.fromWave and g.wave<=replacementRule.toWave and not reinforced
+                and (kind=="skeleton" or kind=="bat") then
+                local hunters=0
+                for _,e in ipairs(g.enemies) do if not e.dead and e.kind=="hunter" then hunters=hunters+1 end end
+                if hunters<Content.SpecialCap(g.wave) then
+                    kind=replacementRule.kind replacement=true reinforced=true
+                end
+            end
             local specials=0
             if kind=="hunter" or kind=="mage" then
                 for _,e in ipairs(g.enemies) do if not e.dead and e.kind==kind then specials=specials+1 end end
-                if specials>=math.min(4,2+math.floor(g.wave/3)) then kind="skeleton" end
+                if specials>=Content.SpecialCap(g.wave) then kind="skeleton" end
             end
-            g:SpawnEnemy(kind,x,y,false).born=-0.25
+            local enemy=g:SpawnEnemy(kind,x,y,false)
+            enemy.born=-0.25
+            if themed then enemy.themeFormation=true themedCount=themedCount+1 end
+            if replacement then
+                enemy.contractHunter=true
+                g.contractHunterReplacements=g.contractHunterReplacements+1
+            end
         end
     end
-    g:Banner(Director.Waves[g.wave]..(g.wave>=2 and " · 猎手蓄力时转向或翻滚" or " · 敌群压境"))
+    if themedCount>0 then
+        g.themeFormationCount=g.themeFormationCount+1
+        g.themeFormationEnemies=g.themeFormationEnemies+themedCount
+    end
+    g:Banner(reinforced and replacementRule.banner
+        or profile.banner
+        or Director.Waves[g.wave]..(g.wave>=2 and " · 猎手蓄力时转向或翻滚" or " · 敌群压境"))
 end
 
 ---@param g table
@@ -111,7 +135,7 @@ function Director.Frame(g,dt)
         g:Banner("狂热就绪 · 按 E 引燃，留给密集敌群")
     end
     local elapsed=g.waveDuration-g.waveTime
-    if g.wave%2==1 and not g.bountySpawned and elapsed>=6 then
+    if g.wave%2==1 and not g.bountySpawned and elapsed>=6 and living(g)<Content.Budget.enemies then
         g.bountySpawned=true
         local x,y=g:FreeSpot()
         local e=g:SpawnEnemy("bat",x,y,false)

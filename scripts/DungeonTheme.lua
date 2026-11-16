@@ -27,9 +27,9 @@ function T.ButtonHeight()
     return math.max(42,T.TouchUnits(44))
 end
 
-function T.Label(value,size,c,align)
+function T.Label(value,size,c,align,id)
     local _,newlines=tostring(value):gsub("\n","")
-    return UI.Label{text=tostring(value),fontSize=size or 14,fontColor=c or T.C.paper,
+    return UI.Label{id=id,text=tostring(value),fontSize=size or 14,fontColor=c or T.C.paper,
         textAlign=align or "left",whiteSpace="normal",wordBreak="break-word",lineHeight=1.3,
         minHeight=newlines>0 and ((size or 14)*1.3*(newlines+1)+2) or nil,
         flexShrink=1,pointerEvents="none"}
@@ -64,10 +64,41 @@ function T.ActionCard(children,action,props)
     props=props or {}
     local inset=props.padding or 12
     local actionHeight=T.ButtonHeight()
+    -- Existing card budgets are UI units. Grow the content budget alongside
+    -- menu typography, without scaling the already compensated touch footer.
+    if T.TouchLayout() then
+        for _,key in ipairs({"height","minHeight"}) do
+            if type(props[key])=="number" then
+                props[key]=actionHeight+T.TouchUnits(math.max(0,props[key]-actionHeight))
+            end
+        end
+    end
     props.paddingBottom=inset+actionHeight+(props.gap or 8)
     children[#children+1]=UI.Panel{position="absolute",left=inset,right=inset,bottom=inset,
         height=actionHeight,flexShrink=0,children={action}}
     return T.Panel(children,props)
+end
+
+---@param widget Widget
+function T.ApplyMenuTypography(widget)
+    if not T.TouchLayout() then return end
+    local p=widget.props
+    local minimum=T.TouchUnits(11)
+    if widget._className=="Label" and type(p.text)=="string" then
+        local size=math.max(p.fontSize or 14,minimum)
+        if size~=(p.fontSize or 14) then
+            local _,lines=p.text:gsub("\n","")
+            local previousHeight=type(p.minHeight)=="number" and p.minHeight or 0
+            -- Refresh text too: this Label version recalculates intrinsic
+            -- nowrap width on a text update, even when the string is unchanged.
+            widget:SetStyle({fontSize=size,text=p.text,
+                minFontSize=minimum,
+                minHeight=lines>0 and math.max(previousHeight,size*1.3*(lines+1)+2) or p.minHeight})
+        else widget:SetStyle({minFontSize=minimum}) end
+    elseif widget._className=="Button" then
+        widget:SetStyle({minFontSize=minimum})
+    end
+    for _,child in ipairs(widget:GetChildren()) do T.ApplyMenuTypography(child) end
 end
 
 function T.Row(children,props)

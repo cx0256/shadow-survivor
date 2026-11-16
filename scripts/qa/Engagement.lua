@@ -51,7 +51,8 @@ local function objective(g)
     for _,e in ipairs(g.enemies) do
         if ready(e) then
             local d=length(e.x-p.x,e.y-p.y)
-            local value=(e.bounty and 1000 or e.kind=="mage" and 330 or 150)-d
+            local value=(e.bounty and 1000 or g.testGuards and e.challengeGuard and 550
+                or e.kind=="mage" and 330 or 150)-d
             if value>best then best=value tx=e.x ty=e.y end
         end
     end
@@ -69,17 +70,9 @@ local function objective(g)
     if g.testRaider and g.trial then
         local trial=g.trial
         if trial.state=="active" then return trial.x,trial.y end
-        if trial.exit and not trial.exit.used then
-            local gate=trial.exit
-            if gate.armed then return gate.x,gate.y end
-            local dx,dy=unit(p.x-gate.x,p.y-gate.y)
-            if dx==0 and dy==0 then dx=1 end
-            for i=0,15 do
-                local a=math.atan(dy,dx)+i*math.pi/8
-                local x,y=gate.x+math.cos(a)*90,gate.y+math.sin(a)*90
-                if not g:HitsWall(x,y,p.r) then return x,y end
-            end
-        end
+        if g.testGuards and trial.exit and not trial.challenge and g.wave>=3 and g.wave<=7
+            and g.waveTime>=10 and #g.recipeUnlocks>0 then return trial.exit.x,trial.exit.y end
+        if not g.testStay and trial.exit and not trial.exit.used then return trial.exit.x,trial.exit.y end
     end
     return tx,ty
 end
@@ -176,7 +169,8 @@ local function recipeReady(g,enabled)
     for kind=1,3 do if g:RecipeStatus(kind).canEvolve then return true end end
     return false
 end
-local function shop(g,t,enableRecipes)
+local function shop(g,t,enableRecipes,swordRoute,riskWave)
+    if swordRoute and #g.recipeUnlocks==0 then g:SelectSwordRoute(swordRoute) end
     for i,offer in ipairs(g.shop) do if offer.type=="weapon" then g:BuyShop(i) end end
     for i=1,#g.shop do g:BuyShop(i) end
     if g.gold>=g:RerollCost()+20 and g:RerollShop() then
@@ -196,6 +190,7 @@ local function shop(g,t,enableRecipes)
         end
     end
     recipes(g,enableRecipes)
+    if riskWave==g.wave+1 then g:ToggleWaveRisk() end
     assert(g:BeginWave(),"engagement shop must begin next wave")
 end
 
@@ -228,23 +223,49 @@ DungeonApp.onReady=function()
         for _,strategy in ipairs(strategies) do
             if runs>=maxRuns then break end
             assert(type(seed)=="number" and seed==seed,"engagement seed is numeric")
-            assert(strategy=="circle" or strategy=="eager" or strategy=="adaptive" or strategy=="raider","known engagement strategy")
+            assert(strategy=="circle" or strategy=="eager" or strategy=="adaptive" or strategy=="raider" or strategy=="stay",
+                "known engagement strategy")
             math.randomseed(seed)
             local g=Dungeon.New({})
-            g:SetWeapon(starter) g.role=role g:Start()
-            g.testRaider=strategy=="raider"
+            assert(g:SetTheme(config.theme or 1),"engagement selects a valid content theme")
+            g:SetWeapon(starter) g.role=role
+            assert(g:SetArena(config.arena or g.arena),"engagement selects a valid arena at the title")
+            assert(g:SetContract(config.contract or g.contract),"engagement selects a valid independent rule at the title")
+            g:Start()
+            g.testRaider=strategy=="raider" or strategy=="stay"
+            g.testStay=strategy=="stay"
+            g.testGuards=config.guardChallenges==true
             local t={seed=seed,strategy=strategy,starter=starter,role=role,
-                damageTaken=0,potions=0,skillsCast=0,forgeClaimed=0,firstKillAt=-1}
+                damageTaken=0,potions=0,skillsCast=0,forgeClaimed=0,firstKillAt=-1,trialExits=0,postCoreExits=0}
+            t.guardChallengesEnabled=config.guardChallenges==true
+            local materialsAtCore
+            local cpuStart=os.clock()
+            t.arena=g.arena t.pillarCount=#g.pillars
+            t.contract=g.contract t.initialPotions=g.player.potions
+            t.theme=g.theme
+            t.peakEnemies=0 t.peakShots=0 t.peakHazards=0
+            t.distanceTravelled=0 t.blockedMoveFrames=0
+            t.bossRecoveryFrames=0 t.bossRecoveryTime=0 t.bossVariant="original"
             t.comparison=strategy=="raider" and "visible objectives+exit+adaptive actions"
+                or strategy=="stay" and "visible objectives+stay+adaptive actions"
                 or strategy=="adaptive" and "movement+E+J+K+F+dash"
                 or strategy=="eager" and "circle+E" or "circle"
             local frames,menus=0,0
             while g.state~="dead" and g.state~="win" and frames<maxFrames do
                 invariant(g)
-                if g.state=="shop" then shop(g,t,config.recipes~=false) menus=menus+1
+                if g.state=="shop" then
+                    if g.trial.exit and g.trial.exit.used then
+                        t.trialExits=t.trialExits+1
+                        if materialsAtCore then t.postCoreExits=t.postCoreExits+1 end
+                    end
+                    shop(g,t,config.recipes~=false,config.swordRoute,config.riskWave) menus=menus+1
+                    if not materialsAtCore and #g.recipeUnlocks>0 then materialsAtCore=g.earnedGold end
                 elseif g.state=="playing" then
                     local dx,dy
-                    if strategy=="adaptive" or strategy=="raider" then dx,dy=adaptive(g) actions(g,t)
+                    if strategy=="adaptive" or g.testRaider then
+                        if strategy=="raider" then g:RequestExit() end
+                        if config.guardChallenges then g:RequestChallenge() end
+                        dx,dy=adaptive(g) actions(g,t)
                     else
                         dx,dy=circle(g)
                         if strategy=="eager" and g.frenzyCharge>=8 and (g.burstRecovery or 0)<=0 then
@@ -253,7 +274,23 @@ DungeonApp.onReady=function()
                     end
                     if g.state=="playing" then
                         local hp=g.player.hp
+                        local px,py=g.player.x,g.player.y
                         g:Update(dt,dx,dy)
+                        for _,enemy in ipairs(g.enemies) do
+                            if enemy.kind=="boss" and enemy.bossProfile then
+                                t.bossVariant=enemy.bossProfile.id
+                                if enemy.bossRecovery>0 then
+                                    t.bossRecoveryFrames=t.bossRecoveryFrames+1
+                                    t.bossRecoveryTime=t.bossRecoveryTime+dt
+                                end
+                            end
+                        end
+                        local moved=length(g.player.x-px,g.player.y-py)
+                        t.distanceTravelled=t.distanceTravelled+moved
+                        if (dx~=0 or dy~=0) and moved<0.01 then t.blockedMoveFrames=t.blockedMoveFrames+1 end
+                        t.peakEnemies=math.max(t.peakEnemies,#g.enemies)
+                        t.peakShots=math.max(t.peakShots,#g.shots)
+                        t.peakHazards=math.max(t.peakHazards,#g.hazards)
                         t.damageTaken=t.damageTaken+math.max(0,hp-g.player.hp)
                         frames=frames+1
                     end
@@ -262,19 +299,36 @@ DungeonApp.onReady=function()
                 assert(menus<2000,"engagement menu transitions terminate")
             end
             invariant(g)
+            t.simulationCpuMs=(os.clock()-cpuStart)*1000
+            t.meanFrameCpuMs=t.simulationCpuMs/math.max(1,frames)
             t.state=g.state t.wave=g.wave t.kills=g.kills t.hp=g.player.hp t.runTime=g.runTime
+            t.defeatSource=g.defeatSource
             t.bountyKills=g.bountyKills t.burstCount=g.burstCount
             t.burstImmediateKills=g.burstImmediateKills or 0
             t.frames=frames t.weapons=#g.loadout t.items=#g.items t.potionsRemaining=g.player.potions
             t.materials=g.earnedGold
             t.trialWins=g.trialWins t.trialTimeSaved=g.trialTimeSaved t.perfectDodges=g.perfectDodges
+            t.challengeAttempts=g.challengeAttempts t.challengeWins=g.challengeWins t.challengeGold=g.challengeGold
+            t.waveRiskUsed=g.riskUsed t.waveRiskGold=g.riskGold t.waveRiskOutcome=g.riskOutcome
             t.maxWeaponTier=0
             for _,w in ipairs(g.loadout) do t.maxWeaponTier=math.max(t.maxWeaponTier,w.tier) end
             t.recipesEnabled=config.recipes~=false
             t.weaponEvolutions=g.weaponEvolutions or {}
             t.recipeUnlocks=g.recipeUnlocks or {}
             t.recipeStats=g.recipeStats or {}
+            t.swordRecipeRoute=g.swordRecipeRoute
+            t.requestedSwordRoute=config.swordRoute
+            t.contractHunterReplacements=g.contractHunterReplacements
+            t.contractEliteSpawns=g.contractEliteSpawns
+            t.themeFormationCount=g.themeFormationCount t.themeFormationEnemies=g.themeFormationEnemies
+            t.journal=g.save.journal
+            t.masteryCompleted={}
+            for _,goal in ipairs(g:MasteryGoals()) do
+                if goal.done then t.masteryCompleted[#t.masteryCompleted+1]=goal.id end
+            end
             t.firstRecipeUnlockAt=#t.recipeUnlocks>0 and t.recipeUnlocks[1].time or -1
+            t.postCoreMaterials=materialsAtCore and g.earnedGold-materialsAtCore or -1
+            assert(strategy~="stay" or t.trialExits==0,"staying never triggers an exit")
             print("[EngagementRun] "..cjson.encode(t))
             assert(g.state=="dead" or g.state=="win","engagement run must terminate within frame budget")
             runs=runs+1

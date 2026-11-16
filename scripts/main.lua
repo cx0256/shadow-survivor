@@ -3,8 +3,8 @@ local UI=require "urhox-libs/UI"
 ---@type DungeonModuleAPI
 local Dungeon=require "Dungeon"
 ---@class DungeonViewAPI
----@field ToArena fun(x: number, y: number): number, number
----@field Draw fun(vg: NVGContextWrapper, g: table)
+---@field ToArena fun(x: number, y: number,layout?: table): number, number
+---@field Draw fun(vg: NVGContextWrapper, g: table,bounds?: table)
 ---@type DungeonViewAPI
 local View=require "DungeonView"
 ---@class DungeonUIAPI
@@ -23,7 +23,7 @@ DungeonApp={game=Dungeon.New({}),testing=false,ui={},onReady=function() end,onFr
 local vg=nil
 ---@type table
 local hud={}
-local stick={id=-1,x=0,y=0,mx=0,my=0,px=0,py=0}
+local stick={id=-1,mx=0,my=0,px=0,py=0}
 
 local function ReleaseMovement()
     stick.id=-1 stick.mx=0 stick.my=0
@@ -32,16 +32,19 @@ end
 local function SaveProgress(dt)
     local game=DungeonApp.game
     if not game.saveDirty or DungeonApp.testing then return end
+    local retrying=saveRetry>0
     if dt then
         saveRetry=math.max(0,saveRetry-dt)
         if saveRetry>0 then return end
     end
-    local generation=ProgressSave.Write(SAVE_PATH,game.save,saveGeneration)
+    local generation,reason=ProgressSave.Write(SAVE_PATH,game.save,saveGeneration)
     if generation then
         saveGeneration,saveRetry=generation,0
         game.saveDirty=false
+        if retrying then print("[DungeonSave] recovered") end
     else
         saveRetry=1
+        if not retrying then print("[DungeonSave] retry_pending "..reason) end
     end
 end
 
@@ -84,6 +87,7 @@ function HandleDungeonFocus(eventType,eventData)
     if eventData["Focus"]:GetBool() then return end
     ReleaseMovement()
     if not DungeonApp.testing and DungeonApp.game.state=="playing" then DungeonApp.game.state="paused" end
+    SaveProgress()
 end
 
 ---@param eventType string
@@ -94,7 +98,6 @@ function HandleDungeonTouchBegin(eventType,eventData)
     if not hud:CanStartMovement(x,y) then return end
     stick.id=eventData["TouchID"]:GetInt()
     stick.px,stick.py=x,y
-    stick.x,stick.y=View.ToArena(x,y)
 end
 
 ---@param eventType string
@@ -120,7 +123,9 @@ local function TouchMovement()
         end
     end
     if not found then ReleaseMovement() end
-    g.touchActive=found g.stickX=stick.x g.stickY=stick.y g.stickMX=stick.mx g.stickMY=stick.my
+    local dpr=math.max(1,graphics:GetDPR())
+    g.touchActive=found g.stickScreenX=stick.px/dpr g.stickScreenY=stick.py/dpr
+    g.stickMX=stick.mx g.stickMY=stick.my
 end
 
 ---@param eventType string
@@ -157,6 +162,8 @@ function HandleDungeonKeyDown(eventType,eventData)
         if key==KEY_1 then game:SetWeapon(1) elseif key==KEY_2 then game:SetWeapon(2) elseif key==KEY_3 then game:SetWeapon(3) end
         if key==KEY_RETURN or key==KEY_SPACE then game:Start() end
         if key==KEY_ESCAPE then game.state="title" end
+    elseif game.state=="journal" then
+        if key==KEY_ESCAPE or key==KEY_RETURN then game.state="title" end
     elseif game.state=="dead" or game.state=="win" then
         if key==KEY_R or key==KEY_RETURN then game:Start() end
     elseif game.state=="shop" then
@@ -173,10 +180,12 @@ function HandleDungeonKeyDown(eventType,eventData)
         if key==KEY_SPACE then game:Cast("dash") elseif key==KEY_J then game:Cast("whirl")
         elseif key==KEY_K then game:Cast("blade") elseif key==KEY_F then game:Cast("potion")
         elseif key==KEY_E then game:Cast("burst")
+        elseif key==KEY_X then game:RequestExit()
+        elseif key==KEY_C then game:RequestChallenge()
         elseif key==KEY_ESCAPE or key==KEY_P then game.state="paused" end
     end
 end
 
 function HandleDungeonRender()
-    if vg then View.Draw(vg,DungeonApp.game) end
+    if vg then View.Draw(vg,DungeonApp.game,hud:CombatViewport()) end
 end

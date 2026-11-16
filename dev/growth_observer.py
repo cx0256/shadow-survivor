@@ -183,6 +183,8 @@ def analyze(responses, start, end, observed_day, review_scan_complete=True):
         points = daily_counts(responses.get('pv', {}), 'pv_from_total', start, end)
         pv = points['known_sum'] if points['status'] == 'complete' else None
     reviews = review_evidence(responses.get('reviews', []), review_scan_complete)
+    forum = business(responses.get('forum', {})) or {}
+    forum_posts = forum.get('list')
     releases = version_evidence(responses.get('versions', {}))
     unavailable = [key for key in METRICS if business(responses.get(key, {})) is None]
     decisions = []
@@ -219,7 +221,12 @@ def analyze(responses, start, end, observed_day, review_scan_complete=True):
             'duration': {'status': 'available_raw' if duration else 'unavailable',
                          'server_highlights': duration.get('highlights', []) if duration else [],
                          'unit': 'unverified: min in field name conflicts with seconds in bundled cheatsheet'},
-            'reviews': reviews, 'release_state': releases, 'unavailable_metrics': unavailable, 'decisions': decisions,
+            'reviews': reviews,
+            'forum': {'total_visible_posts': count(forum.get('total')),
+                      'latest_posts': [{'title': post.get('title'), 'url': post.get('url'),
+                                        'comments': count((post.get('stat') or {}).get('comments'))}
+                                       for post in forum_posts] if isinstance(forum_posts, list) else None},
+            'release_state': releases, 'unavailable_metrics': unavailable, 'decisions': decisions,
             'goal_evidence': {'cumulative_unique_actual_players': None, 'exclusive_target': PLAYER_GOAL, 'target_verified': False,
                               'reason': 'Daily device counts and store PV do not prove lifetime unique actual players.'}}
 
@@ -295,6 +302,9 @@ def markdown(report):
         devices += '（仅已返回日期，非完整区间合计）'
     pv = str(report['store_pv']) if report['store_pv'] is not None else '未知'
     position = {key: '未知' if value is None else str(value) for key, value in report['store_position'].items()}
+    forum = report['forum']
+    forum_scope = (f"可见帖子共 {forum['total_visible_posts']} 条，本次读取最新 {len(forum['latest_posts'])} 条。"
+                   if forum['total_visible_posts'] is not None and forum['latest_posts'] is not None else '本次未取得完整列表统计。')
     lines = ['# 暗影幸存者数据观察', '',
              f"统计范围：{report['period']['start']} 至 {report['period']['end']}；{report['period']['observed_day']} 读取。",
              '口径：App 全版本聚合；没有按当前修复版本过滤。各响应的实际读取时间与缓存状态见 manifest.json。', '',
@@ -302,6 +312,7 @@ def markdown(report):
              f'- 商店详情页浏览：{pv} PV；不是独立玩家数。',
              f"- 商店展示位：曝光 {position['impressions']}，点击 {position['clicks']}，平台记录的详情页转化 {position['detail_conversions']}。实际开玩人数另计。",
              f"- 本次评价：{report['reviews']['returned_unique_reviews']} 条去重记录；完整扫描：{'是' if report['reviews']['complete_scan'] else '否'}。",
+             f'- 游戏论坛：{forum_scope}',
              f"- 玩家目标为超过 {report['goal_evidence']['exclusive_target']:,} 人。累计实际去重玩家数尚无直接证据。",
              '', '## 商店浏览来源', '']
     traffic = report['store_traffic']
@@ -382,6 +393,8 @@ def main():
             complete = True
             break
     responses['reviews'] = pages
+    responses['forum'] = reader.read('forum', 'community-management', 'list-community-moments',
+                                    {'order': 'published', 'page': 1, 'page_size': 20})
     responses['versions'] = reader.read('versions', 'app', 'list-app-versions', extra=['--page-all'], ttl=60)
     report = analyze(responses, start, end, today, complete)
     report.update({'app_id': args.app_id, 'developer_id': args.developer_id})

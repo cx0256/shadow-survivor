@@ -135,6 +135,14 @@ class MetricSemantics(unittest.TestCase):
         self.assertEqual(report['store_position'], {'impressions': 8363, 'clicks': 0, 'detail_conversions': None})
         self.assertIsNone(report['goal_evidence']['cumulative_unique_actual_players'])
 
+    def test_forum_scope_distinguishes_posts_from_reviews_and_denied_reads(self):
+        forum = envelope({'total': 1, 'list': [{'title': '试玩邀请', 'stat': {'comments': 0}}]})
+        report = analyze({'forum': forum}, START, END, TODAY)
+        self.assertEqual(report['reviews']['returned_unique_reviews'], 0)
+        self.assertEqual(report['forum']['total_visible_posts'], 1)
+        self.assertEqual(report['forum']['latest_posts'][0]['comments'], 0)
+        self.assertIsNone(analyze({'forum': {'ok': False}}, START, END, TODAY)['forum']['latest_posts'])
+
     def test_pending_version_is_not_reported_as_online(self):
         rows = [{'version': 'V-20261103', 'status': 'draft', 'created_time': 300},
                 {'version': 'V-20261102', 'status': 'online', 'created_time': 200},

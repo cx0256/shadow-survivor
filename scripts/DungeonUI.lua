@@ -3,6 +3,8 @@ local UI=require "urhox-libs/UI"
 local T=require "DungeonTheme"
 local Screens=require "DungeonScreens"
 local Trials=require "CombatTrials"
+---@type SurvivorRulesAPI
+local Survival=require "Survival"
 local HUD={}
 HUD.__index=HUD
 local C=T.C
@@ -15,9 +17,14 @@ end
 
 function HUD:Init(game)
     self.game=game self.lastState="" self.lastChoice="" self.message=""
-    self.compact=T.TouchLayout() or UI.GetWidth()<600
+    self.modalPage="" self.menuScroll=nil
+    self.compact=T.TouchLayout() or UI.GetWidth()<600 or graphics:GetWidth()<graphics:GetHeight()
     self.cssScale=T.CssScale()
     local small=self.compact
+    local portrait=graphics:GetWidth()<graphics:GetHeight()
+    self.portrait=portrait
+    self.landscapeRow=small and not portrait
+        and graphics:GetWidth()/math.max(1,graphics:GetDPR())>=560
     self.hp=UI.ProgressBar{width="100%",height=7,value=1,borderRadius=0,fillColor=C.red,backgroundColor={48,25,26,255}}
     self.health=T.Label("",small and T.TouchUnits(12) or 14,C.paper)
     self.stage=T.Label("",small and T.TouchUnits(12) or 15,C.paper)
@@ -25,6 +32,19 @@ function HUD:Init(game)
     self.comboLabel=T.Label("",small and T.TouchUnits(10) or 12,C.gold)
     self.objective=T.Label("",small and T.TouchUnits(10) or 12,C.jade)
     self.objective:SetStyle({id="trial-hud",width="100%"})
+    if portrait then
+        -- Stable line budgets keep changing messages from moving/zooming the
+        -- arena. Two lines retain counter, bounty and objective information.
+        self.stage:SetStyle({height=T.TouchUnits(22),flexShrink=0,verticalAlign="top"})
+        for _,label in ipairs({self.record,self.comboLabel,self.objective}) do
+            label:SetStyle({height=T.TouchUnits(42),flexShrink=0,verticalAlign="top",
+                minFontSize=T.TouchUnits(10)})
+        end
+    end
+    self.exitButton=T.Button(small and "撤离本波" or "X  撤离本波",function() game:RequestExit() end,
+        "100%","trial-exit","primary")
+    self.challengeButton=T.Button("迎战护卫",function() game:RequestChallenge() end,
+        "100%","trial-challenge")
     self.weaponLabel=T.Label("",T.TouchUnits(10),C.muted)
     self.weaponLabel:SetStyle({maxWidth=small and "100%" or 240})
     self.hint=T.Label("",11,C.muted)
@@ -48,17 +68,88 @@ function HUD:Init(game)
     end
     local healthContent={self.health,self.hp}
     if small then healthContent[#healthContent+1]=self.weaponLabel end
+    if small and not portrait then healthContent[#healthContent+1]=self.comboLabel end
     self.leftHUD=T.Panel(healthContent,{id="health-hud",width=small and "40%" or 215,padding=8,gap=3,borderColor={93,59,48,255}})
-    self.rightHUD=T.Panel({self.stage,self.record,self.comboLabel,self.objective},{id="wave-hud",width=small and "58%" or 268,padding=8,gap=3,borderColor={97,83,57,255}})
+    ---@type Widget[]
+    local status={self.stage,self.record,self.objective}
+    if not small or portrait then table.insert(status,3,self.comboLabel) end
+    ---@type Widget[]
+    local topChildren={}
+    if portrait then
+        -- Use the full width in two rows rather than reserving a tall half-screen
+        -- column. Health/clock occupy the first row; energy/objective the second.
+        self.leftHUD:SetStyle({width="40%",height=T.TouchUnits(66),padding=4})
+        self.health:SetStyle({whiteSpace="nowrap",width="100%",minFontSize=T.TouchUnits(10)})
+        self.metricsHUD=UI.Panel{id="wave-stats",width="58%",gap=3,
+            children={self.stage,self.record}}
+        self.comboLabel:SetStyle({width="48%"})
+        self.objective:SetStyle({width="50%"})
+        self.rightHUD=T.Panel({T.Row({self.leftHUD,self.metricsHUD},
+                {width="100%",alignItems="flex-start",justifyContent="space-between"}),
+            UI.Panel{width="100%",flexDirection="row",gap=8,alignItems="flex-start",justifyContent="space-between",
+                children={self.comboLabel,self.objective}}},
+            {id="wave-hud",width="100%",padding=8,gap=3,borderColor={97,83,57,255}})
+        topChildren={self.rightHUD}
+    else
+        self.rightHUD=T.Panel(status,{id="wave-hud",width=small and "58%" or 360,padding=8,gap=3,borderColor={97,83,57,255}})
+        if small then
+            self.leftHUD:SetStyle({height=T.TouchUnits(108),flexShrink=0})
+            self.rightHUD:SetStyle({height=T.TouchUnits(108),flexShrink=0})
+            for _,label in ipairs({self.health,self.weaponLabel,self.stage,self.record}) do
+                label:SetStyle({height=T.TouchUnits(22),flexShrink=0,verticalAlign="top"})
+            end
+            for _,label in ipairs({self.comboLabel,self.objective}) do
+                label:SetStyle({height=T.TouchUnits(42),flexShrink=0,verticalAlign="top"})
+            end
+        else
+            -- Two deliberate lines fit counter/bounty and objective messages.
+            -- Context actions live below the room, so neither changes its fit.
+            for _,entry in ipairs({{self.stage,1},{self.record,1},{self.comboLabel,2},{self.objective,2}}) do
+                local label,lines=entry[1],entry[2]
+                local p=label.props
+                local fontSize=UI.Theme.FontSize(p.fontSize)
+                local sample=lines==2 and "国Ag\n国Ag" or "国Ag"
+                local fit=UI.MeasureTextFit(sample,{fontSize=fontSize,minFontSize=fontSize,
+                    fontFace=UI.Theme.FontFace(p.fontFamily,p.fontWeight),width=344,
+                    multiline=true,lineHeight=p.lineHeight})
+                -- Native fallback font bounds can exceed fontSize*lineHeight.
+                local height=math.ceil(math.max(fit.height,fontSize*p.lineHeight*lines)+2)
+                label:SetStyle({height=height,flexShrink=0,verticalAlign="top"})
+            end
+        end
+        topChildren={self.leftHUD,self.rightHUD}
+    end
     self.top=UI.Panel{position="absolute",top=8,left=8,right=8,flexDirection="row",justifyContent="space-between",alignItems="flex-start",gap=6,
-        pointerEvents="box-none",children={self.leftHUD,self.rightHUD}}
+        pointerEvents="box-none",children=topChildren}
     local bottomContent={}
     if small then
-        bottomContent={T.Row(controls,{id="combat-skills",width="100%",gap=T.TouchUnits(4)}),
-            T.Row({T.Row(slots,{gap=T.TouchUnits(3)}),T.Row({pause,self.muteButton},{gap=T.TouchUnits(4)})},
-                {width="100%",justifyContent="space-between",flexWrap="wrap",gap=T.TouchUnits(4)})}
+        self.combatInventory=T.Row(slots,{gap=self.landscapeRow and 0 or T.TouchUnits(3)})
+        for _,button in ipairs({self.exitButton,self.challengeButton}) do
+            button:SetStyle({width=0,flexBasis=0,flexGrow=1,minWidth=0,paddingHorizontal=T.TouchUnits(2)})
+        end
+        self.contextActions=T.Row({self.exitButton,self.challengeButton},
+            {width="100%",gap=T.TouchUnits(4)})
+        local slotArea=UI.Panel{height=T.ButtonHeight(),flexGrow=1,flexBasis=0,minWidth=0,
+            justifyContent="center",children={self.combatInventory,self.contextActions}}
+        if self.landscapeRow then
+            slotArea:SetStyle({width=T.TouchUnits(150),flexGrow=0,flexBasis="auto",flexShrink=0})
+            for _,button in ipairs({pause,self.muteButton}) do
+                button:SetStyle({width=T.TouchUnits(44),paddingHorizontal=T.TouchUnits(2),flexShrink=0})
+            end
+            controls[#controls+1]=slotArea controls[#controls+1]=pause controls[#controls+1]=self.muteButton
+            bottomContent={T.Row(controls,{id="combat-skills",width="100%",gap=T.TouchUnits(4)})}
+        else
+            bottomContent={T.Row(controls,{id="combat-skills",width="100%",gap=T.TouchUnits(4)}),
+                T.Row({slotArea,T.Row({pause,self.muteButton},{gap=T.TouchUnits(4),flexShrink=0})},
+                    {width="100%",justifyContent="space-between",flexWrap="no-wrap",gap=T.TouchUnits(4)})}
+        end
     else
-        bottomContent={T.Row({T.Row(slots,{gap=3}),self.weaponLabel},{gap=8}),
+        self.combatInventory=T.Row({T.Row(slots,{gap=3}),self.weaponLabel},{gap=8})
+        for _,button in ipairs({self.exitButton,self.challengeButton}) do button:SetStyle({width=200}) end
+        self.contextActions=T.Row({self.exitButton,self.challengeButton},{gap=8,justifyContent="center"})
+        local slotArea=UI.Panel{width="100%",height=T.ButtonHeight(),flexShrink=0,
+            alignItems="center",justifyContent="center",children={self.combatInventory,self.contextActions}}
+        bottomContent={slotArea,
             T.Row(controls,{gap=4,justifyContent="center"})}
     end
     self.bottom=UI.Panel{position="absolute",bottom=8,left=8,right=8,alignItems="center",gap=4,pointerEvents="box-none",children=bottomContent}
@@ -72,19 +163,36 @@ end
 
 function HUD:BuildModal()
     local g=self.game
+    local page=g.state=="shop" and ("shop:"..g.wave) or g.state
+    local scrollY=0
+    if self.modalPage==page and self.menuScroll then
+        local _,previousY=self.menuScroll:GetScroll()
+        scrollY=previousY
+    end
+    self.modalPage=page
     self.modal:ClearChildren()
-    if g.state=="playing" then self.modal:Hide() return end
+    if g.state=="playing" then
+        self.frame=nil self.menuScroll=nil
+        self.modal:Hide()
+        return
+    end
     self.modal:Show()
     local body,footer={},{}
     local title,subtitle,kicker="","",""
     if g.state=="title" then
         body,footer=Screens.Title(self)
         title="余烬契约" kicker="◆  THE LAST CONTRACT" subtitle="选择你的生存方式"
+    elseif g.state=="journal" then
+        body,footer=Screens.Journal(self)
+        title="打法记录" kicker="FIELD NOTES" subtitle="记录打法，寻找下一局目标"
     elseif g.state=="shop" then
         body,footer=Screens.Shop(self)
         local r=g.lastWave
         title="余烬补给" kicker="SUPPLY / 第 "..g.wave.." 波完成"
         subtitle="击杀 "..r.kills.." · 材料 +"..r.materials.." · 利息 +"..r.interest.." · 收获 +"..r.harvest
+        if T.TouchLayout() and graphics:GetWidth()<graphics:GetHeight() then
+            subtitle="击杀 "..r.kills.." · 材料 +"..r.materials.."\n利息 +"..r.interest.." · 收获 +"..r.harvest
+        end
     elseif g.state=="paused" then
         body,footer=Screens.Pause(self)
         title="暂歇于阴影" kicker="PAUSED" subtitle="准备好了，就回到战场"
@@ -94,11 +202,27 @@ function HUD:BuildModal()
         kicker=g.state=="win" and "SURVIVED / 生存成功" or "FALLEN / 本局结束"
         subtitle=g.state=="win" and "你走出了阴影。下一局，换一种生存方式。" or "准备好就再挑战一次。"
     end
+    local header=T.Header(kicker,title,subtitle)
+    local shortLandscape=T.TouchLayout() and graphics:GetWidth()>graphics:GetHeight()
+        and graphics:GetHeight()/math.max(1,graphics:GetDPR())<400
+    if shortLandscape then
+        -- A short phone needs its vertical space for the shop and its actions.
+        -- Keep the actual title and description side by side; the decorative
+        -- seal and English kicker can yield space without shrinking controls.
+        local name=T.Label(title,20,C.paper)
+        local description=T.Label(subtitle,12,C.muted)
+        name:SetStyle({width="34%"})
+        description:SetStyle({width="64%"})
+        header=UI.Panel{width="100%",flexDirection="row",alignItems="center",
+            justifyContent="space-between",gap=6,children={name,description}}
+    end
     ---@type Widget[]
-    local children={T.Header(kicker,title,subtitle),T.Rule(C.gold)}
-    children[#children+1]=UI.ScrollView{id="menu-scroll",width="100%",flexGrow=1,flexBasis=0,minHeight=0,
+    local children={header,T.Rule(C.gold)}
+    local scroll=UI.ScrollView{id="menu-scroll",width="100%",flexGrow=1,flexBasis=0,minHeight=0,
         scrollY=true,scrollX=false,showScrollbar=true,backgroundColor=C.ink,
-        children={UI.Panel{width="100%",padding=12,gap=12,children=body}}}
+        children={UI.Panel{width="100%",padding=shortLandscape and 8 or 12,gap=12,children=body}}}
+    self.menuScroll=scroll
+    children[#children+1]=scroll
     if g.state=="shop" and self.message~="" then children[#children+1]=T.Label(self.message,12,C.gold) end
     children[#children+1]=T.Rule()
     for _,action in ipairs(footer) do
@@ -119,8 +243,17 @@ function HUD:BuildModal()
     children[#children+1]=actions
     local menuHeight=UI.GetHeight()>UI.GetWidth() and (UI.GetHeight()-32) or math.min(760,UI.GetHeight()-32)
     self.frame=T.Panel(children,{id="menu-frame",width=math.min(1120,UI.GetWidth()-32),height=menuHeight,
-        maxWidth="100%",maxHeight="100%",padding=UI.GetWidth()<600 and 12 or 20,gap=10,borderColor=C.gold,backgroundColor=C.panel})
+        maxWidth="100%",maxHeight="100%",padding=shortLandscape and 8 or UI.GetWidth()<600 and 12 or 20,
+        gap=shortLandscape and 6 or 10,borderColor=C.gold,backgroundColor=C.panel})
+    T.ApplyMenuTypography(self.frame)
     self.modal:AddChild(self.frame)
+    if scrollY>0 then
+        UI.Layout()
+        scroll:UpdateContentSize()
+        local _,contentHeight=scroll:GetContentSize()
+        local maxScroll=math.max(0,contentHeight-scroll:GetLayout().h)
+        scroll:SetScroll(0,math.min(scrollY,maxScroll))
+    end
 end
 
 function HUD:Notify(message)
@@ -155,13 +288,24 @@ function HUD:CanStartMovement(x,y)
     return true
 end
 
+function HUD:CombatViewport()
+    local top=self.top:GetAbsoluteLayoutForHitTest()
+    local bottom=self.bottom:GetAbsoluteLayoutForHitTest()
+    local factor=graphics:GetWidth()/math.max(1,graphics:GetDPR())/UI.GetWidth()
+    local y=(top.y+top.h)*factor+8
+    return {x=8,y=y,w=graphics:GetWidth()/math.max(1,graphics:GetDPR())-16,
+        h=math.max(1,bottom.y*factor-8-y),followVertical=self.compact and not self.portrait,
+        fitArena=not self.compact and not self.portrait}
+end
+
 function HUD:Update()
     local g,p=self.game,self.game.player
-    local compact=T.TouchLayout() or UI.GetWidth()<600
-    if compact~=self.compact or math.abs(T.CssScale()-self.cssScale)>0.001 then self:Init(g) return end
+    local compact=T.TouchLayout() or UI.GetWidth()<600 or graphics:GetWidth()<graphics:GetHeight()
+    if compact~=self.compact or math.abs(T.CssScale()-self.cssScale)>0.001
+        or self.portrait~=(graphics:GetWidth()<graphics:GetHeight()) then self:Init(g) return end
     local key=g.state
     if g.state~="playing" then
-        key=table.concat({g.state,g.gold,g.shopRevision,g.starter,g.role,g.forgeVouchers,g.recipeRevision or 0,
+        key=table.concat({g.state,g.gold,g.shopRevision,g.starter,g.role,g.arena,g.contract,g.theme,g.forgeVouchers,g.recipeRevision or 0,g.journalRevision,
             UI.GetWidth(),UI.GetHeight(),g.soundMuted and 1 or 0},":")
     end
     if self.lastChoice~=key or self.lastState~=g.state then
@@ -173,24 +317,64 @@ function HUD:Update()
     if self.hp:GetValue()~=healthRatio then self.hp:SetValue(healthRatio) end
     self.health:SetText("生命  "..math.ceil(p.hp).." / "..p.maxHp)
     self.health:SetFontColor(p.hp/p.maxHp<0.3 and C.red or C.paper)
-    self.stage:SetText("第 "..g.wave.." / 8 波    "..math.ceil(g.waveTime).."s")
+    self.stage:SetText(g.arena==2 and ("回廊  "..g.wave.." / 8    "..math.ceil(g.waveTime).."s")
+        or ("第 "..g.wave.." / 8 波    "..math.ceil(g.waveTime).."s"))
+    if g.contract>1 then
+        self.stage:SetText(Survival.Contracts[g.contract].short.."  "..g.wave.." / 8    "..math.ceil(g.waveTime).."s")
+    elseif g.theme>1 then
+        self.stage:SetText(Survival.Themes[g.theme].short.."  "..g.wave.." / 8    "..math.ceil(g.waveTime).."s")
+    end
     self.stage:SetFontColor(g.waveTime<10 and C.red or C.paper)
     self.record:SetText("材料 "..g.gold.."   击杀 "..g.kills..(g.combo>=5 and ("   "..g.combo.."连杀") or ""))
     local burstReady=g.frenzyCharge>=8 and g.burstRecovery<=0 and g.overdriveTime<=0
     local energy=g.overdriveTime>0 and string.format("◆ 狂热 %.1fs",g.overdriveTime)
         or burstReady and "◆ E 引燃就绪" or ("引燃 "..g.frenzyCharge.." / 8")
-    for _,e in ipairs(g.enemies) do if e.bounty and not e.dead then energy=energy.."  ·  夺宝 "..math.ceil(e.escapeTime).."s" break end end
-    if (g.counterTime or 0)>0 then energy=energy..string.format("\n反击就绪 ×1.8 · %.1fs",g.counterTime) end
+    if self.portrait then
+        energy=g.overdriveTime>0 and string.format("狂热 %.1fs",g.overdriveTime)
+            or burstReady and "引燃就绪" or ("引燃 "..g.frenzyCharge.."/8")
+    end
+    for _,e in ipairs(g.enemies) do if e.bounty and not e.dead then
+        energy=energy..(self.portrait and " · 追宝" or "  ·  夺宝 ")..math.ceil(e.escapeTime).."s" break
+    end end
+    if (g.counterTime or 0)>0 then
+        energy=energy..string.format(self.portrait and "\n反击 ×1.8 · %.1fs" or "\n反击就绪 ×1.8 · %.1fs",g.counterTime)
+    end
     self.comboLabel:SetText(energy) self.comboLabel:SetFontColor((burstReady or g.overdriveTime>0) and C.gold or C.muted)
-    local objective=Trials.Status(g)
+    local objective=Trials.Status(g,self.portrait)
+    local objectiveColor=C.jade
+    if g.wave==8 then
+        for _,enemy in ipairs(g.enemies) do
+            if enemy.kind=="boss" and not enemy.dead and enemy.born>=0.5 then
+                if enemy.windup>0 then
+                    objective="首领蓄力 · 横向离开红线" objectiveColor=C.gold
+                elseif enemy.charge>0 then
+                    objective="首领冲锋 · 避开直线路径" objectiveColor=C.red
+                elseif enemy.bossRecovery>0 then
+                    objective="反击窗口 · 首领暂时停下" objectiveColor=C.jade
+                end
+                break
+            end
+        end
+    end
     if g.state=="playing" and g.wave==1 and g.save.bestWave<2 and g.runTime<4 then
         objective=T.TouchLayout() and "左下拖动躲避\n武器会自动攻击" or "WASD / 方向键移动\n武器会自动攻击"
     end
     self.objective:SetText(objective)
+    self.objective:SetFontColor(objectiveColor)
+    self.exitButton:SetVisible(Trials.CanExit(g))
+    self.challengeButton:SetText(self.compact and "迎战护卫"
+        or ((compact and "迎战护卫 +" or "C 迎战护卫 +")..Trials.ChallengeReward(g)))
+    self.challengeButton:SetVisible(Trials.CanChallenge(g))
+    if self.contextActions then
+        local active=self.exitButton:IsVisible() or self.challengeButton:IsVisible()
+        self.contextActions:SetVisible(active)
+        self.combatInventory:SetVisible(not active)
+    end
     self.muteButton:SetText(g.soundMuted and (compact and "开声" or "开声音") or "静音")
     local recipes={}
     local slashProgress=g.weaponEvolutionProgress and g.weaponEvolutionProgress[1] or 0
-    for kind,name in ipairs({"回斩"..math.floor(slashProgress).."/3","追魂","蔓延"}) do
+    local swordLabel=g.swordRecipeRoute=="breaker" and "重斩" or "回斩"..math.floor(slashProgress).."/3"
+    for kind,name in ipairs({swordLabel,"追魂","蔓延"}) do
         if g.weaponEvolutions[kind] and g:RecipeStatus(kind).tier>0 then recipes[#recipes+1]=name end
     end
     self.weaponLabel:SetText(#recipes>0 and table.concat(recipes," / ") or (#g.loadout.." / 6"))
@@ -210,9 +394,10 @@ function HUD:Update()
         or burstReady and (compact and "引燃！" or "E 引燃！") or ("引燃 "..g.frenzyCharge.."/8"))
     local burstBorder=burstReady and C.gold or C.line
     if self.skillButtons.burst.props.borderColor~=burstBorder then self.skillButtons.burst:SetBorderColor(burstBorder) end
-    self.skillButtons.potion:SetText((compact and "药水 " or "F 药水 ×")..p.potions)
+    local noPotion=g:RiskBlocksPotion()
+    self.skillButtons.potion:SetText(noPotion and "本波禁药" or ((compact and "药水 " or "F 药水 ×")..p.potions))
     self.skillButtons.dash:SetDisabled(p.dashCd>0) self.skillButtons.whirl:SetDisabled(p.whirlCd>0)
-    self.skillButtons.blade:SetDisabled(p.bladeCd>0) self.skillButtons.potion:SetDisabled(p.potions<=0 or p.hp>=p.maxHp)
+    self.skillButtons.blade:SetDisabled(p.bladeCd>0) self.skillButtons.potion:SetDisabled(noPotion or p.potions<=0 or p.hp>=p.maxHp)
     self.skillButtons.burst:SetDisabled(not burstReady)
 end
 

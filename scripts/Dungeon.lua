@@ -7,10 +7,14 @@
 ---@class DungeonModuleAPI
 ---@field New fun(saved: table): table
 ---@field Weapons table[]
+---@field Arenas table[]
+---@field Contracts table[]
+---@field Themes table[]
 ---@type SurvivorRulesAPI
 local Survival=require "Survival"
 ---@class CombatFeelAPI
 ---@field HalfArc number
+---@field HeavyHalfArc number
 ---@field Init fun(g: table)
 ---@field Ready fun(e: table): boolean
 ---@field Death fun(g: table, e: table)
@@ -24,6 +28,7 @@ local Feel=require "CombatFeel"
 ---@field Init fun(g: table)
 ---@field Kill fun(g: table, e: table)
 ---@field BeginWave fun(g: table)
+---@field Formation fun(g: table)
 ---@field Frame fun(g: table, dt: number)
 ---@field Ignite fun(g: table): boolean
 ---@type RunDirectorAPI
@@ -31,19 +36,24 @@ local Director=require "RunDirector"
 local Trials=require "CombatTrials"
 ---@class WeaponEvolutionsAPI
 ---@field Init fun(g: table)
----@field Status fun(g: table, kind: number): table
----@field Evolve fun(g: table, kind: number): boolean, string
+---@field Status fun(g: table, kind: number, route?: string): table
+---@field Evolve fun(g: table, kind: number, route?: string): boolean, string
+---@field SelectSwordRoute fun(g: table, route: string): boolean, string
 ---@field AfterAttack fun(g: table, w: table, stats: table)
 ---@field Bounce fun(g: table, shot: table, hitEnemy: table, x: number, y: number): boolean
 ---@field OnKill fun(g: table, e: table)
 ---@field Definitions table[]
 ---@type WeaponEvolutionsAPI
 local WeaponEvolutions=require "WeaponEvolutions"
+local ProgressSave=require "ProgressSave"
 local Dungeon = {}
 Dungeon.__index = Dungeon
 
 Dungeon.W = 960
 Dungeon.H = 624
+Dungeon.Arenas=Survival.Arenas
+Dungeon.Contracts=Survival.Contracts
+Dungeon.Themes=Survival.Themes
 Dungeon.Weapons = {
     {id="sword", name="铁剑", detail="交替横斩 · 扇形击退", range=112, cooldown=0.54, damage=1.25, color={223,190,126}},
     {id="bow", name="游侠长弓", detail="高速箭矢 · 穿透两名敌人", range=460, cooldown=0.88, damage=0.95, color={111,213,173}},
@@ -57,12 +67,32 @@ local ENEMIES = {
     hunter={hp=58,atk=16,speed=114,r=16,xp=7,sprite="HUNTER"},
     boss={hp=780,atk=23,speed=83,r=27,xp=80,sprite="BRUTE"},
 }
+local DEFEAT_FEEDBACK={
+    hunter_charge={"猎手冲锋","看到直线预警后横向离开，别沿着冲锋方向后退。"},
+    boss_charge={"首领冲锋","横向离开红色预警线，别沿着冲锋方向后退。"},
+    mage_projectile={"法师飞弹","持续横向移动，利用柱体挡住飞弹。"},
+    mage_hazard={"法师地面法阵","脚下出现预警圈时先离开，再寻找输出位置。"},
+    skeleton_contact={"骷髅近身","保持移动，在追兵合围前从空隙穿出去。"},
+    bat_contact={"蝙蝠近身","留出退路，快速敌人贴近时用翻滚脱身。"},
+    zombie_contact={"僵尸近身","绕开厚血前排，别在狭窄处与它硬挤。"},
+    mage_contact={"法师近身","接近法师时留好退路，别同时站进预警圈。"},
+    hunter_contact={"猎手近身","与猎手留出距离，给下一次直线预警留躲避空间。"},
+    boss_contact={"首领近身","避免贴身停留，先留出移动和翻滚的空间。"},
+    unknown={"受到伤害","留出退路，利用翻滚躲过实际攻击后再反击。"},
+}
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function distance(a,b) return math.sqrt((a.x-b.x)^2+(a.y-b.y)^2) end
-local function chargeLocked(e) return (e.kind=="hunter" or e.kind=="boss") and (e.windup>0 or e.charge>0) end
+local function chargeLocked(e)
+    return (e.kind=="hunter" or e.kind=="boss") and (e.windup>0 or e.charge>0 or e.bossRecovery>0)
+end
 local function number(v,default,max)
-    if type(v)~="number" or v~=v then return default end
-    return clamp(math.floor(v),0,max or 100000000)
+    if type(v)~="number" or v~=v or tostring(v):lower():find("nan",1,true) then return default end
+    -- Bound before integer conversion; native NaN comparisons/floor can differ
+    -- from desktop Lua and must not turn invalid legacy totals into achievements.
+    local limit=max or 100000000
+    if v<=0 then return 0 end
+    if v>=limit then return limit end
+    return math.floor(v)
 end
 
 ---@return table
@@ -76,6 +106,8 @@ function Dungeon:Init(saved)
     self.save={gold=number(saved.gold,0),runs=number(saved.runs,0),clears=number(saved.clears,0),
         kills=number(saved.kills,0),bestFloor=number(saved.bestFloor,0,5),
         hp=number(saved.hp,0,5),atk=number(saved.atk,0,5),bestWave=number(saved.bestWave,0,8)}
+    self.save.journal=ProgressSave.NormalizeJournal(saved.journal)
+    self.journalNewGoals={} self.journalRevision=0 self.journalSettled=false
     self.state="title" --[[@as string]]
     self.weapon=1
     self.floor=1
@@ -97,6 +129,7 @@ function Dungeon:Init(saved)
     self.gold=0
     self.kills=0
     self.settled=false
+    self.newBestWave=false
     self.saveDirty=false
     self.player={x=480,y=486,r=15,hp=150,maxHp=150,atk=20,speed=245,haste=1,leech=0,burn=0,explode=0,def=2,crit=0.08,
         aim=-math.pi/2,attackCd=0,invuln=0,dashTime=0,dashCd=0,dashX=0,dashY=-1,
@@ -114,6 +147,27 @@ function Dungeon:Start() Survival.Start(self) end
 function Dungeon:SetWeapon(index)
     if self.state=="title" and Dungeon.Weapons[index] then self.starter=index self.weapon=index end
 end
+function Dungeon:SetArena(index)
+    if self.state~="title" or type(index)~="number" or not Dungeon.Arenas[index] then return false end
+    self.arena=index
+    if self.theme>1 and Dungeon.Themes[self.theme].arena~=index then self.theme=1 end
+    return true
+end
+function Dungeon:SetContract(index)
+    if self.state~="title" or type(index)~="number" or not Dungeon.Contracts[index] then return false end
+    self.contract=index
+    return true
+end
+function Dungeon:SetTheme(index)
+    if self.state~="title" or type(index)~="number" or not Dungeon.Themes[index] then return false end
+    self.theme=index
+    local theme=Dungeon.Themes[index]
+    if theme.arena then
+        self.arena=theme.arena self.starter=theme.starter self.weapon=theme.starter
+        self.role=theme.role self.contract=theme.contract
+    end
+    return true
+end
 function Dungeon:BeginWave() return Survival.BeginWave(self) end
 function Dungeon:BuyShop(index) return Survival.Buy(self,index) end
 function Dungeon:RerollShop() return Survival.Reroll(self) end
@@ -123,8 +177,15 @@ function Dungeon:SellWeapon(index) return Survival.Sell(self,index) end
 function Dungeon:WeaponStats(w) return Survival.Stats(self,w,Dungeon.Weapons) end
 function Dungeon:WeaponCount(kind) return Survival.Count(self,kind) end
 function Dungeon:ClaimForge(kind) return Survival.ClaimForge(self,kind) end
-function Dungeon:RecipeStatus(kind) return WeaponEvolutions.Status(self,kind) end
-function Dungeon:EvolveWeapon(kind) return WeaponEvolutions.Evolve(self,kind) end
+function Dungeon:RequestExit() return Trials.RequestExit(self) end
+function Dungeon:RequestChallenge() return Trials.RequestChallenge(self) end
+function Dungeon:ToggleWaveRisk() return Trials.ToggleRisk(self) end
+function Dungeon:RiskBlocksPotion() return Trials.BlocksPotion(self) end
+function Dungeon:RecipeStatus(kind,route) return WeaponEvolutions.Status(self,kind,route) end
+function Dungeon:EvolveWeapon(kind,route) return WeaponEvolutions.Evolve(self,kind,route) end
+function Dungeon:SelectSwordRoute(route) return WeaponEvolutions.SelectSwordRoute(self,route) end
+function Dungeon:RecordJournal(event) return ProgressSave.RecordJournal(self,event) end
+function Dungeon:MasteryGoals() return ProgressSave.Goals(self.save.journal) end
 
 function Dungeon:Banner(text)
     self.banner=text
@@ -158,10 +219,11 @@ function Dungeon:SpawnEnemy(kind,x,y,elite)
         atk=data.atk*(1+math.max(0,self.wave-1)*0.13),speed=data.speed,xp=data.xp*(elite and 2 or 1),
         elite=elite or false,dead=false,hit=0,burnTime=0,burnDamage=0,attackCd=0.45,
         shootCd=0.9+(#self.enemies%4)*0.18,born=0.5,windup=0,bossCd=2.6,charge=0,chargeX=0,chargeY=0,chargeDistance=0,laneLocked=false,
-        kickX=0,kickY=0,stagger=0,
+        kickX=0,kickY=0,stagger=0,bossRecovery=0,
         bounty=false,escapeTime=0}
     e.maxHp=e.hp
     if kind=="hunter" then e.bossCd=0.45 end
+    if kind=="boss" then e.bossProfile=Survival.Arenas[self.arena].boss end
     self.enemies[#self.enemies+1]=e
     return e
 end
@@ -223,6 +285,7 @@ function Dungeon:Kill(e)
             end
         end
     end
+    if e.challengeGuard then Trials.SettleChallenge(self) end
 end
 
 function Dungeon:DamageEnemy(e,raw,applyEffects,source)
@@ -242,7 +305,7 @@ function Dungeon:DamageEnemy(e,raw,applyEffects,source)
     if e.hp<=0 then self:Kill(e) end
 end
 
-function Dungeon:Hurt(damage)
+function Dungeon:Hurt(damage,source)
     local p=self.player
     if self.state~="playing" then return end
     -- A real attack must intersect the roll. Walking through ordinary damage
@@ -262,30 +325,54 @@ function Dungeon:Hurt(damage)
     p.hp=math.max(0,p.hp-amount)
     p.invuln=0.55 p.hit=0.24
     self:Float(p.x,p.y-40,"-"..amount,{244,105,91})
-    if p.hp<=0 then self:Finish(false) end
+    if p.hp<=0 then
+        self.defeatSource=DEFEAT_FEEDBACK[source] and source or "unknown"
+        self:Finish(false)
+    end
+end
+
+function Dungeon:DefeatFeedback()
+    if self.state~="dead" then return nil end
+    if self.defeatSource=="abandon" then return "主动结束本局",nil end
+    local feedback=DEFEAT_FEEDBACK[self.defeatSource] or DEFEAT_FEEDBACK.unknown
+    local tip=feedback[2]
+    if self.defeatSource=="boss_charge" and self.arena==2 then
+        tip="横向离开红线，冲锋停下后抓住反击窗口。"
+    end
+    return "最后一击 · "..feedback[1],tip
 end
 
 function Dungeon:Finish(cleared)
     if self.settled then return end
+    if cleared then self.defeatSource=false
+    elseif self.player.hp>0 then self.defeatSource="abandon" end
     self.settled=true
     self.state=cleared and "win" or "dead"
+    Trials.ResolveRisk(self)
     self.save.runs=self.save.runs+1
     self.save.clears=self.save.clears+(cleared and 1 or 0)
     self.save.kills=self.save.kills+self.kills
     self.save.gold=self.save.gold+self.gold
     self.save.bestFloor=math.max(self.save.bestFloor,self.floor)
+    self.newBestWave=self.wave>self.save.bestWave
     self.save.bestWave=math.max(self.save.bestWave,self.wave)
+    self:RecordJournal("finish")
     self.saveDirty=true
 end
 
 
 
-function Dungeon:Nearest(range)
+---@param range number
+---@param claimed? table
+---@return {x: number, y: number}|false
+function Dungeon:Nearest(range,claimed)
+    ---@type {x: number, y: number}|false
     local target=false
     local best=range
     for _,e in ipairs(self.enemies) do
         local d=distance(self.player,e)-e.r
-        if Feel.Ready(e) and d<=best and self:WallFraction(self.player.x,self.player.y,e.x,e.y,2)>=1 then
+        if Feel.Ready(e) and (not claimed or not claimed[e]) and d<=best
+            and self:WallFraction(self.player.x,self.player.y,e.x,e.y,2)>=1 then
             target=e best=d
         end
     end
@@ -350,7 +437,7 @@ function Dungeon:Cast(skill)
     if skill=="burst" then
         Director.Ignite(self)
     elseif skill=="potion" then
-        if p.potions<=0 or p.hp>=p.maxHp then return end
+        if Trials.BlocksPotion(self) or p.potions<=0 or p.hp>=p.maxHp then return end
         p.potions=p.potions-1 p.hp=math.min(p.maxHp,p.hp+p.maxHp*0.45)
         self:Effect(p.x,p.y,50,"heal")
     elseif skill=="dash" and p.dashCd<=0 then
@@ -378,7 +465,7 @@ function Dungeon:UpdateShots(dt)
         local hits={}
         if shot.enemy then
             local t=segmentHit(x,y,nx,ny,self.player,shot.r)
-            if t and t<=wall then self:Hurt(shot.damage) shot.life=0 end
+            if t and t<=wall then self:Hurt(shot.damage,"mage_projectile") shot.life=0 end
         else
             for _,e in ipairs(self.enemies) do
                 if Feel.Ready(e) and not shot.hits[e] then
@@ -466,7 +553,7 @@ function Dungeon:UpdateEnemy(e,dt)
             e.chargeDistance=math.max(0,e.chargeDistance-travel)
             e.charge=math.max(0,e.charge-dt)
             if e.chargeDistance<=0.0001 then e.charge=0 end
-            if distance(e,p)<e.r+p.r+4 then self:Hurt(e.atk) end
+            if distance(e,p)<e.r+p.r+4 then self:Hurt(e.atk,"hunter_charge") end
             return
         elseif e.bossCd<=0 and d<460 then
             local tx=clamp(p.x+p.vx*0.62,65,895)
@@ -485,7 +572,12 @@ function Dungeon:UpdateEnemy(e,dt)
     end
     if e.kind=="boss" then
         e.bossCd=e.bossCd-dt
-        if e.windup>0 then
+        if e.bossRecovery>0 then
+            -- Hold the warned endpoint through the complete recovery frame.
+            -- Attacks and burning still hurt; this phase never deals contact damage.
+            e.bossRecovery=math.max(0,e.bossRecovery-dt)
+            return
+        elseif e.windup>0 then
             e.windup=e.windup-dt
             if e.windup<=0 then e.charge=0.55 end
             return
@@ -495,7 +587,8 @@ function Dungeon:UpdateEnemy(e,dt)
             e.chargeDistance=math.max(0,e.chargeDistance-travel)
             e.charge=math.max(0,e.charge-dt)
             if e.chargeDistance<=0.0001 then e.charge=0 end
-            if distance(e,p)<e.r+p.r+7 then self:Hurt(e.atk*1.4) end
+            if distance(e,p)<e.r+p.r+7 then self:Hurt(e.atk*1.4,"boss_charge") end
+            if e.charge<=0 and e.bossProfile then e.bossRecovery=e.bossProfile.recovery end
             return
         elseif e.bossCd<=0 then
             e.bossCd=e.hp<e.maxHp/2 and 2.3 or 3.5
@@ -529,7 +622,7 @@ function Dungeon:UpdateEnemy(e,dt)
         end
     else
         e.attackCd=e.attackCd-dt
-        if e.attackCd<=0 then e.attackCd=0.8 self:Hurt(e.atk) end
+        if e.attackCd<=0 then e.attackCd=0.8 self:Hurt(e.atk,e.kind.."_contact") end
     end
 end
 
@@ -571,11 +664,24 @@ function Dungeon:Step(dt,mx,my)
         self:Move(p,p.dashX*720*dt,p.dashY*720*dt)
     else self:Move(p,mx*p.speed*dt,my*p.speed*dt) end
     p.vx=(p.x-previousX)/math.max(0.001,dt) p.vy=(p.y-previousY)/math.max(0.001,dt)
+    local claimedTargets
     for _,w in ipairs(self.loadout) do
         w.cd=math.max(0,w.cd-dt)
         if w.cd<=0 then
-            local target=self:Nearest(self:WeaponStats(w).targetRange)
-            if target then self:Attack(math.atan(target.y-p.y,target.x-p.x),w) end
+            local claimed=claimedTargets and claimedTargets[w.kind]
+            local range=self:WeaponStats(w).targetRange
+            -- Spread simultaneous same-kind fire when another visible target
+            -- is available; otherwise keep focusing the remaining enemy.
+            local target=self:Nearest(range,claimed)
+            if not target and claimed then target=self:Nearest(range) end
+            if target then
+                if #self.loadout>1 then
+                    if not claimedTargets then claimedTargets={} end
+                    if not claimed then claimed={} claimedTargets[w.kind]=claimed end
+                    claimed[target]=true
+                end
+                self:Attack(math.atan(target.y-p.y,target.x-p.x),w)
+            end
         end
     end
     Feel.UpdateSwords(self,dt)
@@ -605,7 +711,7 @@ function Dungeon:Step(dt,mx,my)
     for i=#self.hazards,1,-1 do
         local hazard=self.hazards[i] hazard.time=hazard.time-dt
         if hazard.time<=0 then
-            if (p.x-hazard.x)^2+(p.y-hazard.y)^2<(hazard.r+p.r)^2 then self:Hurt(hazard.damage) end
+            if (p.x-hazard.x)^2+(p.y-hazard.y)^2<(hazard.r+p.r)^2 then self:Hurt(hazard.damage,"mage_hazard") end
             self:Effect(hazard.x,hazard.y,hazard.r,"fire")
             table.remove(self.hazards,i)
         end

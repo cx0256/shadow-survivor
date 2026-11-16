@@ -7,8 +7,12 @@
 ---@field RerollCost fun(g: table): number
 ---@field Lock fun(g: table, index: number)
 ---@field Sell fun(g: table, index: number): boolean
----@field Stats fun(g: table, w: table, defs: table): table
----@field Count fun(g: table, kind: number): number
+---@field Stats fun(g: table, w: table, defs: table, loadout?: table[]): table
+---@field Count fun(g: table, kind: number, loadout?: table[]): number
+---@field PlanWeapon fun(g: table, kind: number, tier: number): table
+---@field Interest fun(materials: number): number
+---@field InterestQuote fun(materials: number, cost: number): number, number?
+---@field StartingHealth fun(g: table): number
 ---@field Pickup fun(g: table, item: table)
 ---@field Frame fun(g: table, dt: number)
 ---@field EndWave fun(g: table)
@@ -17,7 +21,11 @@
 ---@field Durations number[]
 ---@field ClaimForge fun(g: table, kind?: number): boolean, string
 ---@field GenerateOffer fun(g: table, index: number): table
+---@field RequiredMaxHp fun(item: table): number
 ---@field Spawn fun(g: table, dt: number)
+---@field Arenas table[]
+---@field Contracts table[]
+---@field Themes table[]
 -- Short-run survivor rules. Combat stays in Dungeon; this module owns the
 -- wave/shop economy and the six independent weapon slots.
 local Survival={}
@@ -27,21 +35,18 @@ local Builds=require "Builds"
 local Director=require "RunDirector"
 ---@type CombatTrialsAPI
 local Trials=require "CombatTrials"
-Survival.Durations={20,25,30,35,40,45,50,60}
+---@type RunContentAPI
+local Content=require "RunContent"
+Survival.Durations=Content.Durations
+Survival.Contracts=Content.Contracts
+Survival.Arenas=Content.Arenas
+Survival.Themes=Content.Themes
 local BASE_HARVEST=8
+local MIN_MAX_HP=20
 -- Rotate through an encounter deck rather than rolling the same fodder type
 -- several times in a row. Later waves mix enemies with different jobs:
 -- bodies block space, bats flank, hunters commit to lanes, mages deny ground.
-local SPAWN_DECKS={
-    {"skeleton","bat","skeleton","skeleton","bat"},
-    {"bat","skeleton","hunter","bat","skeleton"},
-    {"skeleton","mage","bat","hunter","skeleton"},
-    {"zombie","bat","skeleton","hunter","mage","skeleton"},
-    {"skeleton","hunter","bat","mage","zombie","bat"},
-    {"zombie","hunter","mage","bat","skeleton","mage"},
-    {"bat","hunter","zombie","mage","skeleton","hunter"},
-    {"zombie","bat","mage","hunter","skeleton","zombie"},
-}
+local SPAWN_DECKS=Content.RoutineDecks
 Survival.Items={
     {name="玻璃之心",desc="伤害 +25% / 生命上限 -15",cost=24,mods={damage=0.25,hp=-15}},
     {name="狂战护符",desc="攻速 +25% / 护甲 -2",cost=22,mods={haste=0.25,def=-2}},
@@ -60,6 +65,9 @@ Survival.Items={
 ---@param g table
 function Survival.Init(g)
     g.starter=1
+    g.arena=1
+    g.theme=1 g.themeFormationCount=0 g.themeFormationEnemies=0
+    g.contract=1 g.contractHunterReplacements=0 g.contractEliteSpawns=0
     g.role=1 g.autoFuse=true
     g.waveMax=8
     g.waveTime=0
@@ -79,6 +87,7 @@ function Survival.Init(g)
     g.lastWave={kills=0,materials=0,interest=0,harvest=0}
     g.returnState="shop"
     g.bossKilled=false
+    g.defeatSource=false
     g.player.damage=1
     g.player.harvest=0
     g.player.pickup=95
@@ -93,16 +102,35 @@ end
 ---@param g table
 function Survival.Start(g)
     local saved,starter,muted,role=g.save,g.starter,g.soundMuted,g.role
+    local saveDirty=g.saveDirty
+    local swordRoute=g.swordRecipeRoute
+    local arena=g.arena
+    local contract=g.contract
+    local theme=g.theme
     g:Init(saved)
+    g.saveDirty=saveDirty
     g.starter=starter
     g.role=role Builds.Apply(g)
     g.soundMuted=muted
+    if swordRoute=="breaker" then g.swordRecipeRoute=swordRoute end
+    if Survival.Arenas[arena] then g.arena=arena end
+    if Survival.Contracts[contract] then g.contract=contract end
+    if Content.Themes[theme] and (theme==1 or Content.Themes[theme].arena==g.arena) then g.theme=theme end
+    local rule=Content.Contracts[g.contract]
+    if rule.initialPotions then g.player.potions=rule.initialPotions end
     g.weapon=starter
     g.loadout={{kind=starter,tier=1,cd=0,angle=-math.pi/2}}
     g.gold=0 g.player.hp=g.player.maxHp
-    -- Broad arena with only two side pillars, leaving space to kite crowds.
-    g.pillars={{x=192,y=288,w=48,h=48},{x=720,y=288,w=48,h=48}}
+    -- Copy geometry per run: tests and future encounters cannot mutate the preset.
+    for _,b in ipairs(Survival.Arenas[g.arena].pillars) do
+        g.pillars[#g.pillars+1]={x=b.x,y=b.y,w=b.w,h=b.h}
+    end
     g:BeginWave()
+end
+
+---@param g table
+function Survival.StartingHealth(g)
+    return math.min(g.player.maxHp,g.player.hp+g.player.maxHp*0.12)
 end
 
 ---@param g table
@@ -125,41 +153,62 @@ function Survival.BeginWave(g)
     g.spawnAngle=math.random()*math.pi*2
     g.waveKills=0 g.waveIncome=0
     g.player.x=480 g.player.y=380 g.player.invuln=1
-    g.player.hp=math.min(g.player.maxHp,g.player.hp+g.player.maxHp*0.12)
+    g.player.hp=Survival.StartingHealth(g)
     for i,w in ipairs(g.loadout) do w.cd=(i-1)*0.08 end
-    g:Banner("第 "..g.wave.." / 8 波 · 生存 "..g.waveDuration.." 秒")
+    local core=g.recipeUnlocks[1]
+    if core and core.wave==g.wave-1 and g:RecipeStatus(core.kind).tier>0 then
+        g:Effect(g.player.x,g.player.y,150,"evolve")
+        g:Float(g.player.x,g.player.y-28,core.name.." · 成型",{255,211,114})
+        g.sfx[#g.sfx+1]={kind="evolve",x=g.player.x}
+    end
+    g:Banner(Survival.Arenas[g.arena].name.." · 第 "..g.wave.." / 8 波 · 生存 "..g.waveDuration.." 秒")
     Director.BeginWave(g)
     Trials.BeginWave(g)
+    Trials.BeginRisk(g)
+    ---@type {wave: number, kind: string, x: number, y: number, banner: string}?
+    local encounter=Content.Contracts[g.contract].encounter
     if g.wave==4 then
         g:SpawnEnemy("zombie",480,155,true).born=-0.25
         g:Banner("精英来袭 · 留意远程敌人")
     elseif g.wave==8 then
-        g:SpawnEnemy("boss",480,155,false).born=-0.25
-        g:Banner("最终波 · 生存60秒或击败首领")
+        local boss=g:SpawnEnemy("boss",480,155,false) boss.born=-0.25
+        g:Banner(boss.bossProfile and "回廊守卫 · 冲锋后可反击；生存60秒或击败首领"
+            or "最终波 · 生存60秒或击败首领")
+    elseif encounter and g.wave==encounter.wave then
+        local elite=g:SpawnEnemy(encounter.kind,encounter.x,encounter.y,true)
+        elite.born=-0.25 elite.contractElite=true
+        g.contractEliteSpawns=g.contractEliteSpawns+1
+        g:Banner(encounter.banner)
     end
     return true
 end
 
 ---@param g table
-function Survival.Count(g,kind)
+function Survival.Count(g,kind,loadout)
     local count=0
-    for _,w in ipairs(g.loadout) do if w.kind==kind then count=count+2^(w.tier-1) end end
+    for _,w in ipairs(loadout or g.loadout) do if w.kind==kind then count=count+2^(w.tier-1) end end
     return math.min(6,count)
 end
 
 ---@param g table
-function Survival.Stats(g,w,definitions)
+function Survival.Stats(g,w,definitions,loadout)
     local base=definitions[w.kind]
-    local melee=Survival.Count(g,1)
+    local melee=Survival.Count(g,1,loadout)
     local burst=g.overdriveTime>0
     -- A fused bow puts some growth into cadence. Pure damage upgrades waste
     -- most of their benefit against small enemies and lose parallel targeting.
     -- 1.43 / 0.65 = 2.2: the total theoretical fusion gain stays consistent.
     local cadence=w.kind==2 and 0.65^(w.tier-1) or 1
-    return {range=base.range,targetRange=base.range,
+    local stats={range=base.range,targetRange=base.range,
         damage=g.player.atk*base.damage*2.2^(w.tier-1)*cadence*math.max(0.2,g.player.damage)*(burst and 1.2 or 1)*Builds.Roles[g.role].damage[w.kind],
         cooldown=base.cooldown*cadence/(math.max(0.25,g.player.haste+(w.kind==1 and melee>=2 and (melee>=6 and 0.5 or melee>=4 and 0.35 or 0.2) or 0))*(burst and 1.45 or 1)),
-        pierce=w.kind==2 and (2+(Survival.Count(g,2)>=3 and 1 or 0)) or 1}
+        pierce=w.kind==2 and (2+(Survival.Count(g,2,loadout)>=3 and 1 or 0)) or 1}
+    if w.kind==1 and g.weaponEvolutions[1] and g.swordRecipeRoute=="breaker" then
+        stats.damage=stats.damage*1.9
+        stats.cooldown=stats.cooldown*1.35
+        stats.heavy=true
+    end
+    return stats
 end
 
 ---@param g table
@@ -235,6 +284,9 @@ function Survival.OpenShop(g)
                 -- Rerolls use GenerateOffer directly and charge the usual price.
                 offer.cost=BASE_HARVEST
                 offer.starterDiscount=true
+            elseif g.wave==1 and g.starter==2 and i==2 then
+                -- Bow starters can spend the same opening budget on melee cover.
+                offer={type="weapon",kind=1,tier=1,cost=BASE_HARVEST,locked=false,sold=false,starterDiscount=true}
             end
             g.shop[i]=offer
         end
@@ -242,9 +294,23 @@ function Survival.OpenShop(g)
     g.shopRevision=g.shopRevision+1
 end
 
+---@param materials number
+function Survival.Interest(materials)
+    return math.min(8,math.floor(materials/10))
+end
+
+-- This compares reserve tiers only. EndWave still computes the actual payout
+-- after collecting ordinary drops; future combat income is not forecast here.
+function Survival.InterestQuote(materials,cost)
+    local current=Survival.Interest(materials)
+    if cost>materials then return current,nil end
+    return current,Survival.Interest(materials-cost)
+end
+
 ---@param g table
 function Survival.EndWave(g)
     if not g.waveActive or g.state~="playing" then return end
+    Trials.SettleChallenge(g)
     g.waveActive=false
     g.overdriveTime=0 g.frenzyCharge=0
     g.counterTime=0 g.counterFlash=0
@@ -253,10 +319,13 @@ function Survival.EndWave(g)
     for _,item in ipairs(g.drops) do
         if item.kind=="material" and not item.treasure then Survival.Pickup(g,item) end
     end
-    local interest=math.min(8,math.floor(g.gold/10))
+    local interest=Survival.Interest(g.gold)
     local harvest=BASE_HARVEST+g.player.harvest
     g:AddGold(interest+harvest)
-    g.lastWave={kills=g.waveKills,materials=g.waveIncome,interest=interest,harvest=harvest}
+    -- The one-wave reward is paid after ordinary interest and harvest. It
+    -- cannot raise this wave's interest or pay again on a repeated end call.
+    local riskReward=Trials.ResolveRisk(g)
+    g.lastWave={kills=g.waveKills,materials=g.waveIncome,interest=interest,harvest=harvest,riskReward=riskReward}
     g.enemies={} g.shots={} g.hazards={} g.drops={} g.melee={} g.particles={}
     g.echoes={}
     for _,w in ipairs(g.loadout) do w.swing=false end
@@ -301,11 +370,11 @@ function Survival.Spawn(g,dt)
             if counts[e.kind] then counts[e.kind]=counts[e.kind]+1 end
         end
     end
-    if living>=64 then return end
+    if living>=Content.Budget.enemies then return end
     local count=math.min(5,2+math.floor(g.wave/3)+(rush and 1 or 0))
     local deck=SPAWN_DECKS[g.wave]
-    local specialCap=math.min(4,2+math.floor(g.wave/3))
-    for i=1,math.min(count,64-living) do
+    local specialCap=Content.SpecialCap(g.wave)
+    for i=1,math.min(count,Content.Budget.enemies-living) do
         g.spawnIndex=g.spawnIndex+1
         local kind=deck[(g.spawnIndex-1)%#deck+1]
         if counts[kind] and counts[kind]>=specialCap then kind="skeleton" end
@@ -342,14 +411,41 @@ function Survival.Frame(g,dt)
 end
 
 ---@param g table
-function Survival.AddWeapon(g,kind,tier)
-    -- Buying a matching copy fuses immediately; this also works at six slots.
-    for _,w in ipairs(g.loadout) do
-        if g.autoFuse and w.kind==kind and w.tier==tier and tier<4 then w.tier=w.tier+1 return true,"合成" end
+function Survival.PlanWeapon(g,kind,tier)
+    local matchingIndex
+    for i,w in ipairs(g.loadout) do
+        if w.kind==kind and w.tier==tier and tier<4 then matchingIndex=i break end
     end
-    if #g.loadout>=6 then return false,"武器槽已满" end
-    g.loadout[#g.loadout+1]={kind=kind,tier=tier,cd=0,angle=-math.pi/2}
+    local mergeIndex=g.autoFuse and matchingIndex or nil
+    local allowed=mergeIndex~=nil or #g.loadout<6
+    local projected={}
+    for i,w in ipairs(g.loadout) do
+        local copy={}
+        for key,value in pairs(w) do copy[key]=value end
+        if i==mergeIndex then copy.tier=copy.tier+1 end
+        projected[i]=copy
+    end
+    local result=mergeIndex and projected[mergeIndex] or {kind=kind,tier=tier,cd=0,angle=-math.pi/2}
+    if allowed and not mergeIndex then projected[#projected+1]=result end
+    return {allowed=allowed,matchingIndex=matchingIndex,mergeIndex=mergeIndex,
+        weapon=result,loadout=projected,slotsAfter=#projected}
+end
+
+function Survival.AddWeapon(g,kind,tier)
+    local plan=Survival.PlanWeapon(g,kind,tier)
+    if not plan.allowed then return false,"武器槽已满" end
+    if plan.mergeIndex then
+        g.loadout[plan.mergeIndex].tier=plan.weapon.tier
+        return true,"合成"
+    end
+    g.loadout[#g.loadout+1]=plan.weapon
     return true,"购入"
+end
+
+---@param item table
+function Survival.RequiredMaxHp(item)
+    local modifier=item.mods and item.mods.hp or 0
+    return modifier<0 and MIN_MAX_HP-modifier or 0
 end
 
 ---@param g table
@@ -357,6 +453,9 @@ function Survival.Buy(g,index)
     if g.state~="shop" then return false,"商店未开放" end
     local offer=g.shop[index]
     if not offer or offer.sold then return false,"已售出" end
+    if offer.type=="item" and g.player.maxHp<Survival.RequiredMaxHp(offer.item) then
+        return false,"生命上限不足"
+    end
     if g.gold<offer.cost then return false,"材料不足" end
     local fusedTier
     if offer.type=="weapon" then
@@ -366,7 +465,7 @@ function Survival.Buy(g,index)
     else
         local p=g.player
         for stat,value in pairs(offer.item.mods) do
-            if stat=="hp" then p.maxHp=math.max(20,p.maxHp+value) p.hp=math.min(p.hp,p.maxHp)
+            if stat=="hp" then p.maxHp=math.max(MIN_MAX_HP,p.maxHp+value) p.hp=math.min(p.hp,p.maxHp)
             elseif stat=="heal" then p.hp=math.min(p.maxHp,p.hp+p.maxHp*value)
             elseif stat=="potion" then p.potions=p.potions+value
             else p[stat]=p[stat]+value end

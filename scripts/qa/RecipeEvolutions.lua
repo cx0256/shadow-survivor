@@ -42,6 +42,27 @@ DungeonApp.onReady=function()
         g=prepared(kind) g.state="playing"
         check(not g:EvolveWeapon(kind) and g.forgeVouchers==1,"combat cannot evolve")
     end
+    for kind=1,3 do
+        local g=prepared(kind)
+        g.wave=7
+        check(g:EvolveWeapon(kind) and #g.effects==0 and #g.sfx==0,
+            "shop unlock waits for combat before issuing its audiovisual cue")
+        check(g:BeginWave() and #g.effects==1 and g.effects[1].kind=="evolve"
+            and g.effects[1].x==g.player.x and g.effects[1].y==g.player.y
+            and g.floats[1].text:find(Recipes.Definitions[kind].name,1,true)
+            and #g.sfx==1 and g.sfx[1].kind=="evolve",
+            "each core gets one cue at the actual combat spawn")
+        check(g.banner:find("最终波",1,true),"the evolution cue preserves the boss warning")
+    end
+    local cue=prepared(1)
+    check(cue:EvolveWeapon(1) and cue:BeginWave(),"an earlier shop unlock starts the next wave")
+    Survival.EndWave(cue) cue.sfx={}
+    check(cue:BeginWave() and #cue.effects==0 and #cue.floats==0 and #cue.sfx==0,
+        "an existing core does not replay its first-wave cue")
+    cue=prepared(1)
+    check(cue:EvolveWeapon(1),"fixture unlocks the sword core")
+    cue.loadout={{kind=2,tier=1,cd=0,angle=0}}
+    check(cue:BeginWave() and #cue.effects==0 and #cue.sfx==0,"an unequipped core does not announce activation")
     local g=prepared(1)
     for _,kind in ipairs({0,4,-1,1.5,"bow",false}) do
         check(not g:EvolveWeapon(kind) and g.forgeVouchers==1,"invalid recipe kind is safe")
@@ -65,6 +86,21 @@ DungeonApp.onReady=function()
         check(firstShop:BuyShop(1) and firstShop.gold==0 and firstShop:RecipeStatus(kind).tier==2,
             "starter purchase reaches tier II without a kill or voucher")
     end
+    local hybrid=game(2)
+    Survival.EndWave(hybrid)
+    check(hybrid.shop[2].kind==1 and hybrid.shop[2].cost==8,"bow can buy a melee sidearm with the opening budget")
+    check(hybrid:BuyShop(2) and hybrid.gold==0 and not hybrid:BuyShop(1),
+        "the baseline budget buys melee cover or bow fusion")
+    check(hybrid:BeginWave() and #hybrid.loadout==2 and hybrid.loadout[1].kind==2
+        and hybrid.loadout[1].tier==1 and hybrid.loadout[2].kind==1,
+        "the sword and base bow both carry into wave two")
+    Survival.EndWave(hybrid)
+    check(hybrid.shop[1].kind==2 and hybrid.shop[1].cost==19,
+        "the hybrid route can still pursue its bow upgrade later at normal price")
+    local refreshedBow=game(2)
+    Survival.EndWave(refreshedBow)
+    check(refreshedBow:RerollShop() and not refreshedBow.shop[2].starterDiscount,
+        "refreshing does not regenerate the discounted melee sidearm")
     local firstReroll=game(1)
     Survival.EndWave(firstReroll)
     check(firstReroll:RerollShop() and firstReroll.shop[1].cost==16 and not firstReroll.shop[1].starterDiscount,
@@ -192,6 +228,153 @@ DungeonApp.onReady=function()
         DungeonApp.game=g HandleDungeonRender()
         check(true,"native draw path accepts evolved weapon effects")
     end
+    g=game(1) g.state="title" g:SetArena(2) g:Start()
+    g.wave=7 g.waveActive=false g.state="shop" g:BeginWave()
+    local guardian=g.enemies[1] guardian.born=0.5 guardian.bossCd=0
+    g:UpdateEnemy(guardian,0.01)
+    DungeonApp.game=g HandleDungeonRender()
+    while guardian.windup>0 or guardian.charge>0 do g:UpdateEnemy(guardian,0.01) end
+    check(guardian.bossRecovery>0,"native recovery drawing uses the real post-charge phase")
+    HandleDungeonRender()
+    print("[BossVariantDraw] actual charge warning and recovery label callbacks passed; pixels require separate inspection")
     DungeonApp.game=original
+    local heavy=prepared(1)
+    local normalStats=heavy:WeaponStats(heavy.loadout[1])
+    local offer=Survival.GenerateOffer(heavy,1)
+    offer.locked=true
+    heavy.shop={offer}
+    local beforeRevision=heavy.shopRevision
+    check(heavy:SelectSwordRoute("breaker") and heavy.shop[1]==offer and offer.locked and heavy.shopRevision>beforeRevision,
+        "selecting the sword route updates the plan without replacing existing goods")
+    check(heavy:RecipeStatus(1).name=="破阵重斩" and not heavy:RecipeStatus(1).itemReady,
+        "the heavy route requires its own relic")
+    check(heavy:WeaponStats(heavy.loadout[1]).damage==normalStats.damage,
+        "choosing a route alone grants no combat stats")
+    local heavyOffer=Survival.GenerateOffer(heavy,1)
+    check(heavyOffer.item.name=="磨刀石" and heavyOffer.cost==20+heavy.wave*2,
+        "future normal-price supply follows the selected heavy route")
+    heavy.items={"磨刀石"}
+    check(heavy:EvolveWeapon(1,"breaker") and heavy.forgeVouchers==0,
+        "the complete heavy recipe spends one real voucher")
+    local heavyStats=heavy:WeaponStats(heavy.loadout[1])
+    check(math.abs(heavyStats.damage/normalStats.damage-1.9)<0.00001
+        and math.abs(heavyStats.cooldown/normalStats.cooldown-1.35)<0.00001,
+        "heavy swords exchange a longer cooldown for stronger hits")
+    heavy.forgeVouchers=1
+    check(not heavy:SelectSwordRoute("cleave") and not heavy:EvolveWeapon(1,"cleave")
+        and heavy.forgeVouchers==1 and #heavy.recipeUnlocks==1,
+        "the two sword routes share the existing one-core limit")
+    check(not heavy:RecipeStatus(1,"cleave").unlocked and heavy:RecipeStatus(1).unlocked,
+        "only the actually selected sword route is shown as active")
+    ---@type table[]
+    local mixedWeapons={{kind=2,tier=1,cd=0,angle=0}}
+    heavy.loadout=mixedWeapons
+    check(heavy:RecipeStatus(1).tier==0 and heavy:RecipeStatus(1).unlocked,
+        "selling the swords retains the selected run core")
+    check(Survival.AddWeapon(heavy,1,1) and heavy:WeaponStats(heavy.loadout[2]).heavy,
+        "a new sword inherits the selected heavy core")
+    check(not heavy:WeaponStats(heavy.loadout[1]).heavy,"a mixed bow keeps its own attack stats")
+    heavy:Start()
+    check(heavy.swordRecipeRoute=="breaker" and #heavy.recipeUnlocks==0 and not heavy.weaponEvolutions[1]
+        and not heavy:WeaponStats(heavy.loadout[1]).heavy and heavy.recipeStats.heavySwings==0,
+        "retry keeps the desired route while resetting all earned core power")
+    heavy.state="shop" heavy.waveActive=false
+    for _,route in ipairs({"unknown",0,false}) do
+        check(not heavy:SelectSwordRoute(route) and not heavy:EvolveWeapon(1,route),
+            "invalid sword routes cannot change progress or spend a voucher")
+    end
+    check(not heavy:EvolveWeapon(2,"breaker"),"the heavy branch cannot be assigned to bows")
+    heavy.state="playing"
+    check(not heavy:SelectSwordRoute("cleave"),"route selection waits for a shop")
+
+    heavy=prepared(1) heavy.items={"磨刀石"}
+    check(heavy:EvolveWeapon(1,"breaker"),"the strike fixture activates through the public recipe action")
+    heavy.state="playing"
+    local front=heavy:SpawnEnemy("zombie",490,300,false) front.hp=1000 front.maxHp=1000
+    local side=heavy:SpawnEnemy("zombie",400,390,false) side.hp=1000 side.maxHp=1000
+    local behind=heavy:SpawnEnemy("zombie",310,300,false) behind.hp=1000 behind.maxHp=1000
+    local diagonal=heavy:SpawnEnemy("zombie",400+90/math.sqrt(2),300+90/math.sqrt(2),false)
+    diagonal.hp=1000 diagonal.maxHp=1000
+    local otherDiagonal=heavy:SpawnEnemy("zombie",400+90/math.sqrt(2),300-90/math.sqrt(2),false)
+    otherDiagonal.hp=1000 otherDiagonal.maxHp=1000
+    local hidden=heavy:SpawnEnemy("zombie",480,300,false) hidden.born=-0.25
+    local hiddenHp=hidden.hp
+    heavy:Attack(0,heavy.loadout[1])
+    local swing=heavy.loadout[1].swing
+    check(swing.heavy and swing.halfArc>0.45 and swing.halfArc<1.30 and swing.windup>0.14,
+        "the heavy attack uses a narrow arc and a visible charge")
+    local Feel=require "CombatFeel"
+    Feel.UpdateSwords(heavy,0.1)
+    check(front.hp==1000,"the charge phase deals no early damage")
+    DungeonApp.game=heavy HandleDungeonRender()
+    for _=1,6 do Feel.UpdateSwords(heavy,0.034) end
+    check(front.hp<1000 and side.hp==1000 and behind.hp==1000 and hidden.hp==hiddenHp,
+        "the swept heavy strike hits the front and respects its arc and warning immunity")
+    check(diagonal.hp<1000 and otherDiagonal.hp<1000,
+        "the heavy blade catches enemy circles on both front diagonals without reaching the side or rear")
+    local afterFirst=front.hp
+    for _=1,5 do Feel.UpdateSwords(heavy,0.034) end
+    check(front.hp==afterFirst and heavy.recipeStats.heavySwings==1 and heavy.recipeStats.cleaves==0,
+        "a heavy swing hits each target once and never releases the other route's cleave")
+    heavy:Attack(0,heavy.loadout[1]) Feel.UpdateSwords(heavy,0.2)
+    DungeonApp.game=heavy HandleDungeonRender()
+    DungeonApp.game=original
+    heavy=prepared(1) heavy.items={"磨刀石"} heavy:EvolveWeapon(1,"breaker")
+    heavy.state="playing" heavy.player.x=160 heavy.player.y=312
+    local protected=heavy:SpawnEnemy("zombie",260,312,false)
+    local protectedHp=protected.hp
+    heavy:Attack(0,heavy.loadout[1])
+    for _=1,12 do Feel.UpdateSwords(heavy,0.034) end
+    check(protected.hp==protectedHp,"the heavy blade stops at a real pillar")
+
+    ---@type table<string, table<string, number>>
+    local results={cleave={},breaker_before={},breaker={}}
+    for _,route in ipairs({"cleave","breaker_before","breaker"}) do
+        for _,scenario in ipairs({"boss","surround"}) do
+            local selected=route=="breaker_before" and "breaker" or route
+            local run=prepared(1) run.items={} run.gold=1000
+            run.shop={{type="item",item=Survival.Items[2],cost=22+run.wave*2,sold=false},
+                {type="item",item=Survival.Items[12],cost=20+run.wave*2,sold=false}}
+            check(run:BuyShop(1) and run:BuyShop(2) and run:SelectSwordRoute(selected) and run:EvolveWeapon(1),
+                "each benchmark buys the same relics and spends the same voucher")
+            run.state="playing"
+            local count=scenario=="boss" and 1 or 8
+            for i=1,count do
+                local angle=count==1 and 0 or (i-1)*math.pi/4
+                local enemy=run:SpawnEnemy(scenario=="boss" and "boss" or "zombie",
+                    run.player.x+math.cos(angle)*100,run.player.y+math.sin(angle)*100,false)
+                enemy.hp=scenario=="boss" and 1800 or 220 enemy.maxHp=enemy.hp
+            end
+            local elapsed=0
+            while run.kills<count and elapsed<40 do
+                local dt=0.01
+                run.time=run.time+dt run.runTime=run.runTime+dt
+                local weapon=run.loadout[1]
+                weapon.cd=math.max(0,weapon.cd-dt)
+                if weapon.cd<=0 then
+                    local target=run:Nearest(run:WeaponStats(weapon).targetRange)
+                    if target then
+                        run:Attack(math.atan(target.y-run.player.y,target.x-run.player.x),weapon)
+                        -- Reproduce only the previous arc in an isolated fixture;
+                        -- damage, cadence, charge, targets and hit code are identical.
+                        if route=="breaker_before" then weapon.swing.halfArc=0.45 end
+                    end
+                end
+                Feel.UpdateSwords(run,dt)
+                elapsed=elapsed+dt
+            end
+            check(run.kills==count,"both sword routes finish the fixed-target benchmark")
+            results[route][scenario]=elapsed
+            print("[SwordBranchBenchmark] "..cjson.encode({route=route,scenario=scenario,seconds=elapsed,
+                kills=run.kills,spent=1000-run.gold,heavySwings=run.recipeStats.heavySwings,cleaves=run.recipeStats.cleaves}))
+        end
+    end
+    check(results.breaker.boss<results.cleave.boss,"the heavy route is faster against the same thick target")
+    check(results.breaker.surround>results.cleave.surround,"the heavy route pays for its single-target gain with slower surrounding clear")
+    check(results.breaker.surround<results.breaker_before.surround,
+        "the wider front arc improves surrounding clear under the same fixed equipment")
+    check(math.abs(results.breaker.boss-results.breaker_before.boss)<0.1,
+        "the coverage adjustment retains the existing single-target cadence rather than adding raw damage")
+    print("[SwordBranchChecks] exclusive recipes, real sweeps and equal-budget tradeoffs passed")
     print("[RecipeTests] "..checks.." recipe progression and real combat checks passed")
 end
