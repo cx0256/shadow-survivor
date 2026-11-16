@@ -28,8 +28,7 @@
       "enabled": false
     },
     "ad": {
-      "status": 0,
-      "url": "https://developer.taptap.cn/forge/502787/app/1003383/operation/ad-monetization",
+      "status": 1,
       "ad_spaces": [
         {
           "id": "1054323",
@@ -41,7 +40,7 @@
         }
       ],
       "top_on_placements": [],
-      "synced_at": "2026-11-16T00:03:59.899Z"
+      "synced_at": "2026-11-16T00:44:43.948Z"
     }
   }
 }
