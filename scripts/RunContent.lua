@@ -46,8 +46,11 @@ Content.Arenas={
 Content.Themes={
     {id="free",name="自由组合",short="自由",desc="沿用手动选择的角色、武器、场景和挑战。"},
     {id="ember_gallery",name="余烬回廊",short="余烬",arena=2,starter=3,role=1,contract=1,
-        formation="ember",fromWave=3,toWave=7,
+        formation="ember",formationName="余烬编队",fromWave=3,toWave=7,
         desc="回廊场景，均衡者、法杖与标准模式起步；第 3–7 波由厚血前排掩护后排法师。可另选武器与挑战。"},
+    {id="frost_hunt",name="猎影围城",short="猎影",arena=1,starter=2,role=3,contract=1,
+        formation="hunt",formationName="猎影编队",fromWave=3,toWave=7,
+        desc="开阔地牢，游侠、长弓与标准模式起步；第 3–7 波由猎手与蝠群高速包夹。可另选武器与挑战。"},
 }
 Content.WaveNames={"骷髅潮","蝠群突袭","法师交叉火力","重装围猎",
     "追击与封锁","暗影军团","最后的围城","首领决战"}
@@ -74,6 +77,9 @@ Content.Formations={
     ember={id="ember",direction="horizontal",arc=0.22,frontKind="zombie",frontArc=0,
         radii={zombie=190,mage=270,other=235},deck={"zombie","mage","skeleton","mage","bat","hunter"},
         banner="余烬编队 · 绕柱接近后排法师"},
+    hunt={id="hunt",direction="random",arc=0.24,baseRadius=205,alternateRadius=36,
+        deck={"hunter","bat","skeleton","hunter","bat","mage"},
+        banner="猎影编队 · 留意高速猎手与侧翼蝠群"},
 }
 
 function Content.SpecialCap(wave)

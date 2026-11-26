@@ -2,6 +2,10 @@
 -- This module never creates recursive attacks, extra projectiles, or DOT ticks.
 local Recipes={}
 local RewardAds=require "RewardAds"
+---@type AnalyticsAPI
+local Analytics=require "Analytics"
+---@type AchievementsAPI
+local Achievements=require "Achievements"
 ---@type table[]
 Recipes.Definitions={
     {kind=1,name="血月回斩",item="狂战护符",desc="每3次剑出手，周身回斩造成75%剑伤害\n触发间隔至少0.45秒"},
@@ -10,13 +14,19 @@ Recipes.Definitions={
 }
 Recipes.SwordBreaker={kind=1,name="破阵重斩",item="磨刀石",
     desc="剑伤害 +90%，攻击间隔 +35%\n约75°前向重斩，蓄力约0.15秒；适合正面破阵"}
+Recipes.BowSniper={kind=2,name="狙猎贯穿",item="玻璃之心",
+    desc="弓伤害 +55%、箭速 +25%、穿透 +1\n180外首击 +45% 狙杀伤害，后续衰减 20%"}
+Recipes.StaffZone={kind=3,name="余烬阵地",item="爆破药剂",
+    desc="火球命中留下 3.5 秒燃烧阵地（最多 3 处）\n每 0.5 秒灼烧敌人并续火，替代死亡传火"}
 local function valid(kind)
     return type(kind)=="number" and kind>=1 and kind<=3 and kind%1==0
 end
 local function ready(e) return not e.dead and e.born>=0.5 end
 local function validRoute(kind,route)
-    return route==nil or kind==1 and (route=="cleave" or route=="breaker")
-        or kind~=1 and route=="base"
+    return route==nil
+        or kind==1 and (route=="cleave" or route=="breaker")
+        or kind==2 and (route=="base" or route=="sniper")
+        or kind==3 and (route=="base" or route=="zone")
 end
 
 ---@param g table
@@ -26,7 +36,10 @@ function Recipes.Init(g)
     g.recipeRevision=0 g.recipeCleaveReadyAt=0
     g.recipeLimit=1
     g.swordRecipeRoute="cleave"
-    g.recipeStats={cleaves=0,bounces=0,spreads=0,heavySwings=0}
+    g.bowRecipeRoute="base"
+    g.staffRecipeRoute="base"
+    g.emberZones={}
+    g.recipeStats={cleaves=0,bounces=0,spreads=0,heavySwings=0,sniperHits=0,zoneTicks=0}
     g.recipeUnlocks={}
 end
 
@@ -38,13 +51,19 @@ function Recipes.Status(g,kind,route)
         return {kind=0,name="未知配方",item="",desc="",tier=0,weaponReady=false,
             itemReady=false,unlocked=false,canEvolve=false,stateText="无效配方"}
     end
-    local selected=kind==1 and (route or g.swordRecipeRoute) or "base"
-    local def=kind==1 and selected=="breaker" and Recipes.SwordBreaker or Recipes.Definitions[kind]
+    local selected=kind==1 and (route or g.swordRecipeRoute)
+        or kind==2 and (route or g.bowRecipeRoute or "base")
+        or (route or g.staffRecipeRoute or "base")
+    local def=Recipes.Definitions[kind]
+    if kind==1 and selected=="breaker" then def=Recipes.SwordBreaker
+    elseif kind==2 and selected=="sniper" then def=Recipes.BowSniper
+    elseif kind==3 and selected=="zone" then def=Recipes.StaffZone end
     local tier=0
     for _,w in ipairs(g.loadout) do if w.kind==kind then tier=math.max(tier,w.tier) end end
     local itemReady=false
     for _,item in ipairs(g.items) do if item==def.item then itemReady=true break end end
-    local unlocked=g.weaponEvolutions[kind] and (kind~=1 or selected==g.swordRecipeRoute)
+    local currentRoute=kind==1 and g.swordRecipeRoute or kind==2 and (g.bowRecipeRoute or "base") or (g.staffRecipeRoute or "base")
+    local unlocked=g.weaponEvolutions[kind] and selected==currentRoute
     local full=#g.recipeUnlocks>=g.recipeLimit
     local state=unlocked and "本局已激活" or full and "本局进化核心已确定"
         or tier<2 and "需要II阶同类武器"
@@ -57,19 +76,29 @@ function Recipes.Status(g,kind,route)
 end
 
 ---@param g table
+---@param kind number
 ---@param route string
-function Recipes.SelectSwordRoute(g,route)
+function Recipes.SelectRoute(g,kind,route)
     if RewardAds.Locked(g) then return false,"广告请求中，请稍候" end
-    if g.state~="shop" or g.settled then return false,"在商店选择剑路线" end
-    if not validRoute(1,route) or route==nil then return false,"请选择有效的剑路线" end
+    if g.state~="shop" or g.settled then return false,"请在商店选择进化路线" end
+    if not valid(kind) or route==nil or not validRoute(kind,route) then return false,"请选择有效的进化路线" end
     if #g.recipeUnlocks>0 then return false,"本局核心已确定，下局可更换路线" end
-    if g.swordRecipeRoute==route then return true,"当前路线已选中" end
-    g.swordRecipeRoute=route
+    local current=kind==1 and g.swordRecipeRoute or kind==2 and (g.bowRecipeRoute or "base") or (g.staffRecipeRoute or "base")
+    if current==route then return true,"当前路线已选中" end
+    if kind==1 then g.swordRecipeRoute=route
+    elseif kind==2 then g.bowRecipeRoute=route
+    else g.staffRecipeRoute=route end
     g.recipeRevision=g.recipeRevision+1
     g.shopRevision=g.shopRevision+1
-    local name=Recipes.Status(g,1).name
-    if g.starter==1 then return true,"已选择"..name.."；刷新或下波补给会提供缺件" end
+    local name=Recipes.Status(g,kind).name
+    if g.starter==kind then return true,"已选择"..name.."；刷新或下波补给会提供缺件" end
     return true,"已选择"..name.."；收集对应配方后可进化"
+end
+
+---@param g table
+---@param route string
+function Recipes.SelectSwordRoute(g,route)
+    return Recipes.SelectRoute(g,1,route)
 end
 
 ---@param g table
@@ -83,10 +112,14 @@ function Recipes.Evolve(g,kind,route)
     if not status.canEvolve then return false,status.stateText end
     g.forgeVouchers=g.forgeVouchers-1
     g.weaponEvolutions[kind]=true
-    if kind==1 then g.swordRecipeRoute=status.route end
+    if kind==1 then g.swordRecipeRoute=status.route
+    elseif kind==2 then g.bowRecipeRoute=status.route
+    else g.staffRecipeRoute=status.route end
     g.recipeRevision=g.recipeRevision+1 g.shopRevision=g.shopRevision+1
     g.recipeUnlocks[#g.recipeUnlocks+1]={kind=kind,route=status.route,name=status.name,time=g.runTime,wave=g.wave}
     g:RecordJournal("core")
+    Achievements.Unlock(g,"first_evolve")
+    Analytics.Track(g,"core_evolved",{wave=g.wave,core_id=status.kind.."_"..status.route,run_sec=math.floor(g.runTime)},"core_evolved")
     return true,status.name.."已激活：武器与遗物保留，本局同类武器继承"
 end
 
@@ -119,7 +152,7 @@ end
 ---@param x number
 ---@param y number
 function Recipes.Bounce(g,shot,hitEnemy,x,y)
-    if not g.weaponEvolutions[2] or shot.enemy or shot.kind~="arrow" or shot.originKind~=2 then return false end
+    if not g.weaponEvolutions[2] or g.bowRecipeRoute=="sniper" or shot.enemy or shot.kind~="arrow" or shot.originKind~=2 then return false end
     local extra=shot.remaining<=0
     if extra and (shot.bounces or 0)>=2 then return false end
     ---@type table|false
@@ -147,7 +180,7 @@ end
 ---@param g table
 ---@param e table
 function Recipes.OnKill(g,e)
-    if not g.weaponEvolutions[3] or e.burnTime<=0 or e.burnDamage<=0 then return end
+    if not g.weaponEvolutions[3] or g.staffRecipeRoute=="zone" or e.burnTime<=0 or e.burnDamage<=0 then return end
     local equipped=false
     for _,w in ipairs(g.loadout) do if w.kind==3 then equipped=true break end end
     if not equipped then return end
@@ -167,6 +200,47 @@ function Recipes.OnKill(g,e)
         target.burnTime=math.max(target.burnTime,3)
         target.burnDamage=math.max(target.burnDamage,e.burnDamage*0.75)
         g.recipeStats.spreads=g.recipeStats.spreads+1
+    end
+end
+
+---@param g table
+---@param x number
+---@param y number
+---@param damage number
+function Recipes.OnFireballImpact(g,x,y,damage)
+    if g.state~="playing" or not g.weaponEvolutions[3] or g.staffRecipeRoute~="zone" then return end
+    local equipped=false
+    for _,w in ipairs(g.loadout) do if w.kind==3 then equipped=true break end end
+    if not equipped then return end
+    g.emberZones=g.emberZones or {}
+    local burn=math.max(4,(g.player.burn or 0)+math.floor(g:WeaponCount(3)/2)*4)
+    g.emberZones[#g.emberZones+1]={x=x,y=y,r=68,life=3.5,tick=0.15,damage=math.max(4,damage*0.35),burn=burn}
+    while #g.emberZones>3 do table.remove(g.emberZones,1) end
+end
+
+---@param g table
+---@param dt number
+function Recipes.UpdateZones(g,dt)
+    if g.state~="playing" or not g.emberZones or #g.emberZones==0 then return end
+    for i=#g.emberZones,1,-1 do
+        local z=g.emberZones[i]
+        z.life=z.life-dt
+        z.tick=z.tick-dt
+        if z.tick<=0 then
+            z.tick=0.5
+            for _,e in ipairs(g.enemies) do
+                if ready(e) and (e.x-z.x)^2+(e.y-z.y)^2<=(z.r+e.r)^2
+                    and g:WallFraction(z.x,z.y,e.x,e.y,2)>=1 then
+                    g:DamageEnemy(e,z.damage,false)
+                    if not e.dead then
+                        e.burnTime=math.max(e.burnTime,2.5)
+                        e.burnDamage=math.max(e.burnDamage,z.burn)
+                    end
+                    g.recipeStats.zoneTicks=(g.recipeStats.zoneTicks or 0)+1
+                end
+            end
+        end
+        if z.life<=0 then table.remove(g.emberZones,i) end
     end
 end
 

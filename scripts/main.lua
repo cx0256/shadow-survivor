@@ -14,6 +14,12 @@ local HUD=require "DungeonUI"
 local SFX=require "CombatAudio"
 local ProgressSave=require "ProgressSave"
 local RewardAds=require "RewardAds"
+---@type AnalyticsAPI
+local Analytics=require "Analytics"
+---@type CloudSyncAPI
+local CloudSync=require "CloudSync"
+---@type AchievementsAPI
+local Achievements=require "Achievements"
 local audioRunTime=0
 local SAVE_PATH="shadow-dungeon-v2.json"
 local saveGeneration,saveRetry=0,0
@@ -42,6 +48,7 @@ local function SaveProgress(dt)
     if generation then
         saveGeneration,saveRetry=generation,0
         game.saveDirty=false
+        CloudSync.SaveProgress(game.save)
         if retrying then print("[DungeonSave] recovered") end
     else
         saveRetry=1
@@ -57,7 +64,18 @@ function Start()
     local saved,generation=ProgressSave.Load(SAVE_PATH)
     saveGeneration,saveRetry=generation,0
     DungeonApp.game=Dungeon.New(saved)
+    Analytics.Init(DungeonApp.game)
+    Achievements.Init()
     RewardAds.SetHost(DungeonApp.game,sdk)
+    if not DungeonApp.testing then
+        CloudSync.LoadProgress(function(cloudSave)
+            if cloudSave and DungeonApp.game then
+                DungeonApp.game.save=CloudSync.MergeProgress(DungeonApp.game.save,cloudSave)
+                DungeonApp.game.journalRevision=(DungeonApp.game.journalRevision or 0)+1
+                DungeonApp.game.saveDirty=true
+            end
+        end)
+    end
     SFX.Init()
     -- Keep UI native to Maker; raw NanoVG is reserved for arena/game effects.
     UI.Init({theme="default-dark",scale=UI.Scale.DEFAULT,
@@ -72,6 +90,11 @@ function Start()
     SubscribeToEvent("InputFocus","HandleDungeonFocus")
     SubscribeToEvent("TouchBegin","HandleDungeonTouchBegin")
     SubscribeToEvent("TouchEnd","HandleDungeonTouchEnd")
+    Analytics.Track(DungeonApp.game,"game_ready",{
+        runs_total=DungeonApp.game.save.runs,
+        touch=math.min(graphics:GetWidth(),graphics:GetHeight())/math.max(1,graphics:GetDPR())<600,
+        portrait=graphics:GetWidth()<graphics:GetHeight(),
+    })
     print("[Dungeon] Ready: sword / bow / staff; local single player")
     DungeonApp.onReady()
 end
@@ -79,6 +102,7 @@ end
 function Stop()
     RewardAds.EndRun(DungeonApp.game)
     SaveProgress()
+    Achievements.Shutdown()
     UI.Shutdown()
     SFX.Stop()
     if vg then nvgDelete(vg) vg=nil end
@@ -143,6 +167,9 @@ function HandleDungeonUpdate(eventType,eventData)
         if input:GetKeyDown(KEY_D) or input:GetKeyDown(KEY_RIGHT) then mx=mx+1 end
         if input:GetKeyDown(KEY_W) or input:GetKeyDown(KEY_UP) then my=my-1 end
         if input:GetKeyDown(KEY_S) or input:GetKeyDown(KEY_DOWN) then my=my+1 end
+        if math.abs(mx)+math.abs(my)>0.1 then
+            Analytics.Track(game,"first_move",{sec=math.floor(game.runTime*10)/10},"first_move")
+        end
     end
     game:Update(dt,mx,my)
     if game.runTime<audioRunTime then SFX.Reset() end
@@ -166,10 +193,13 @@ function HandleDungeonKeyDown(eventType,eventData)
         if key==KEY_1 then game:SetWeapon(1) elseif key==KEY_2 then game:SetWeapon(2) elseif key==KEY_3 then game:SetWeapon(3) end
         if key==KEY_RETURN or key==KEY_SPACE then game:Start() end
         if key==KEY_ESCAPE then game.state="title" end
-    elseif game.state=="journal" then
-        if key==KEY_ESCAPE or key==KEY_RETURN then game.state="title" end
+    elseif game.state=="journal" or game.state=="daily" then
+        if key==KEY_ESCAPE or key==KEY_RETURN then game.dailyMode=false game.state="title" end
     elseif game.state=="dead" or game.state=="win" then
-        if key==KEY_R or key==KEY_RETURN then game:Start() end
+        if key==KEY_R or key==KEY_RETURN then
+            Analytics.Track(game,"run_restart",{prev_result=game.state,prev_wave=game.wave,used_recommend=false})
+            game:Start()
+        end
     elseif game.state=="shop" then
         if key==KEY_RETURN then game:BeginWave()
         elseif key==KEY_R then

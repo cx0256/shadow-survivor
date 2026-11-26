@@ -12,9 +12,13 @@ local Content=require "RunContent"
 ---@field feats table<string, boolean>
 ---@field contracts table<string, number>
 ---@field themes table<string, number>
+---@field feedbackPrompted number
+---@field lastFeedback string
+---@field achievements table<string, boolean>
+---@field dailyBest table<string, number>
 
 -- Stable save keys, independent of translated recipe/role names.
-ProgressSave.CoreKeys={"sword_cleave","sword_breaker","bow_base","staff_base"}
+ProgressSave.CoreKeys={"sword_cleave","sword_breaker","bow_base","staff_base","bow_sniper","staff_zone"}
 ProgressSave.RoleKeys={"balanced","guard","ranger","scavenger"}
 ---@type string[]
 ProgressSave.ContractKeys={}
@@ -36,7 +40,7 @@ function ProgressSave.NormalizeJournal(value)
     value=object(value)
     local cores,roles,arenas,feats=object(value.cores),object(value.roles),object(value.arenas),object(value.feats)
     ---@type JournalProgress
-    local journal={version=1,cores={},roles={},arenas={},feats={},contracts={},themes={}}
+    local journal={version=1,cores={},roles={},arenas={},feats={},contracts={},themes={},achievements={},dailyBest={}}
     for _,id in ipairs(ProgressSave.CoreKeys) do
         local entry=object(cores[id])
         local clears=count(entry.clears)
@@ -50,10 +54,49 @@ function ProgressSave.NormalizeJournal(value)
         local id=Content.Themes[i].id
         journal.themes[id]=count(themes[id])
     end
+    local achievements=object(value.achievements)
+    for k,v in pairs(achievements) do
+        if type(k)=="string" and k~="" and v==true then journal.achievements[k]=true end
+    end
+    local dailyBest=object(value.dailyBest)
+    for k,v in pairs(dailyBest) do
+        if type(k)=="string" and #k==8 and k:match("^%d+$") then
+            local score=count(v)
+            if score>0 then journal.dailyBest[k]=score end
+        end
+    end
     journal.arenas.dungeon=count(arenas.dungeon) journal.arenas.gallery=count(arenas.gallery)
     journal.feats.threeExits=feats.threeExits==true
     journal.feats.guard=feats.guard==true
+    journal.feedbackPrompted=math.min(2,count(value.feedbackPrompted))
+    journal.lastFeedback=type(value.lastFeedback)=="string" and #value.lastFeedback<=32 and value.lastFeedback or ""
     return journal
+end
+
+--- Derive progressive title-screen unlocks from historical progress while keeping
+--- full access for automated test harnesses when unlockAll is true.
+---@param save table
+---@param unlockAll? boolean
+---@return table<string, boolean>
+function ProgressSave.Unlocks(save,unlockAll)
+    if unlockAll==true then
+        return {roles=true,journal=true,arenasAndThemes=true,contracts=true}
+    end
+    save=object(save)
+    local journal=ProgressSave.NormalizeJournal(save.journal)
+    local anyCore=false
+    for _,id in ipairs(ProgressSave.CoreKeys) do
+        if journal.cores[id] and journal.cores[id].formed then anyCore=true break end
+    end
+    local runs=count(save.runs)
+    local clears=count(save.clears)
+    local bestWave=count(save.bestWave)
+    return {
+        roles=runs>=1,
+        journal=bestWave>=4 or anyCore or clears>=1,
+        arenasAndThemes=clears>=1 or runs>=3,
+        contracts=clears>=1,
+    }
 end
 
 function ProgressSave.Goals(journal)
@@ -76,13 +119,25 @@ function ProgressSave.Goals(journal)
     return goals
 end
 
+function ProgressSave.BranchGoals(journal)
+    local goals={}
+    local function add(id,name,desc,value,target)
+        goals[#goals+1]={id=id,name=name,desc=desc,value=math.min(value,target),target=target,done=value>=target}
+    end
+    add("bow_sniper","成型 · 狙猎贯穿","在商店激活狙猎贯穿核心",journal.cores.bow_sniper.formed and 1 or 0,1)
+    add("staff_zone","成型 · 余烬阵地","在商店激活余烬阵地核心",journal.cores.staff_zone.formed and 1 or 0,1)
+    return goals
+end
+
 local function activeCore(g)
     local core=g.recipeUnlocks[1]
     if not core or not g.weaponEvolutions[core.kind] then return nil end
     local status=g:RecipeStatus(core.kind,core.route)
     if not status.unlocked or status.tier<=0 then return nil end
     if core.kind==1 then return status.route=="breaker" and "sword_breaker" or "sword_cleave" end
-    return core.kind==2 and "bow_base" or core.kind==3 and "staff_base" or nil
+    if core.kind==2 then return status.route=="sniper" and "bow_sniper" or "bow_base" end
+    if core.kind==3 then return status.route=="zone" and "staff_zone" or "staff_base" end
+    return nil
 end
 
 -- Record observed actions immediately, so a later retry does not discard them.

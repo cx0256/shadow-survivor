@@ -7,6 +7,7 @@ Director.Waves=Content.WaveNames
 ---@param g table
 function Director.Init(g)
     g.overdriveTime=0 g.frenzyCharge=0 g.hitCount=0
+    g.overdrivePulse=false
     g.bountySpawned=false g.bountyKills=0
     g.formationBeat=0 g.burstCount=0
     g.burstRecovery=0 g.forgeVouchers=0 g.forgeClaimed=0 g.burstImmediateKills=0
@@ -27,10 +28,11 @@ end
 ---@param g table
 function Director.Ignite(g)
     if g.state~="playing" or g.frenzyCharge<8 or g.burstRecovery>0 then return false end
-    g.frenzyCharge=0 g.overdriveTime=2 g.burstRecovery=9 g.burstCount=g.burstCount+1
+    g.frenzyCharge=0 g.overdriveTime=2+(g.player and g.player.overdriveBonus or 0) g.overdrivePulse=true g.burstRecovery=9 g.burstCount=g.burstCount+1
     g:Banner("狂热引燃 · 清场冲击与2秒强化")
     g:Effect(g.player.x,g.player.y,155,"burst")
     g.shake=math.max(g.shake,2)
+    if g.sfx and #g.sfx<24 then g.sfx[#g.sfx+1]={kind="ignite",x=g.player.x,haptic="medium"} end
     local before=g.kills
     Director.Blast(g,g.player.x,g.player.y,150,g.player.atk*2.4,false)
     g.burstImmediateKills=g.burstImmediateKills+g.kills-before
@@ -114,7 +116,7 @@ end
 
 ---@param g table
 function Director.BeginWave(g)
-    g.bountySpawned=false g.formationBeat=0 g.overdriveTime=0 g.frenzyCharge=0 g.burstRecovery=0
+    g.bountySpawned=false g.formationBeat=0 g.overdriveTime=0 g.overdrivePulse=false g.frenzyCharge=0 g.burstRecovery=0
     -- The first encounter enters weapon reach quickly instead of leaving an
     -- empty arena while distant random enemies slowly walk in.
     if g.wave==1 then
@@ -129,6 +131,14 @@ end
 ---@param g table
 function Director.Frame(g,dt)
     g.overdriveTime=math.max(0,g.overdriveTime-dt)
+    if g.overdriveTime>0 and g.overdriveTime<=1.0 and g.overdrivePulse and g.state=="playing" then
+        g.overdrivePulse=false
+        local target=g:Nearest(460)
+        if target then
+            g:Shoot("blade",math.atan(target.y-g.player.y,target.x-g.player.x),g.player.atk*1.8)
+            g:Effect(g.player.x,g.player.y,110,"whirl")
+        end
+    end
     local recovery=g.burstRecovery
     g.burstRecovery=math.max(0,g.burstRecovery-dt)
     if recovery>0 and g.burstRecovery<=0 and g.frenzyCharge>=8 then

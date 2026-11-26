@@ -35,7 +35,7 @@ function Feel.Hit(g,e,crit,source)
     e.kickY=e.kickY+dy/len*force*resistance*9
     e.stagger=math.max(e.stagger,e.kind=="boss" and 0 or 0.065)
     g.hitPulse=math.max(g.hitPulse,crit and 1 or 0.45)
-    if #g.sfx<24 then g.sfx[#g.sfx+1]={kind=crit and "crit" or "hit",x=e.x} end
+    if #g.sfx<24 then g.sfx[#g.sfx+1]={kind=crit and "crit" or "hit",x=e.x,haptic=crit and "light" or nil} end
     if crit then g.shake=math.max(g.shake,1.6) end
     Feel.Burst(g,e.x,e.y-10,crit and 9 or 5,crit and {255,204,95} or {229,231,215},crit and 190 or 135)
 end

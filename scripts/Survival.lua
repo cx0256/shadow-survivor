@@ -31,6 +31,10 @@
 -- wave/shop economy and the six independent weapon slots.
 local Survival={}
 local RewardAds=require "RewardAds"
+---@type AnalyticsAPI
+local Analytics=require "Analytics"
+---@type AchievementsAPI
+local Achievements=require "Achievements"
 ---@type {Roles: table[], Apply: fun(g: table), Merge: fun(g: table, index: number): boolean}
 local Builds=require "Builds"
 ---@type RunDirectorAPI
@@ -62,6 +66,12 @@ Survival.Items={
     {name="猎人镜片",desc="暴击 +12% / 生命上限 -6",cost=18,mods={crit=0.12,hp=-6}},
     {name="急救包",desc="立即回复40%生命 / 额外药水 +1",cost=14,mods={heal=0.4,potion=1}},
     {name="磨刀石",desc="所有武器基础攻击 +4",cost=20,mods={atk=4}},
+    {name="暗影披风",desc="翻滚冷却 -20% / 生命上限 -8",cost=20,mods={dashHaste=0.20,hp=-8}},
+    {name="复仇徽章",desc="精准闪避反击倍率 +0.5 / 护甲 -1",cost=22,mods={counterBonus=0.5,def=-1}},
+    {name="余烬吊坠",desc="每波收获 +6 / 伤害 +10% / 移速 -10",cost=24,mods={harvest=6,damage=0.10,speed=-10}},
+    {name="战意号角",desc="引燃狂热持续 +0.8秒 / 护甲 -1",cost=22,mods={overdriveBonus=0.8,def=-1}},
+    {name="破甲尖刺",desc="暴击 +10% / 基础攻击 +3 / 生命上限 -10",cost=25,mods={crit=0.10,atk=3,hp=-10}},
+    {name="坚韧护心镜",desc="生命上限 +25 / 护甲 +2 / 攻速 -6%",cost=22,mods={hp=25,def=2,haste=-0.06}},
 }
 
 ---@param g table
@@ -100,6 +110,10 @@ function Survival.Init(g)
     g.player.speed=235
     g.player.crit=0.05
     g.player.potions=2
+    g.player.dashHaste=0
+    g.player.counterBonus=0
+    g.player.overdriveBonus=0
+    Analytics.Init(g)
 end
 
 ---@param g table
@@ -107,18 +121,32 @@ function Survival.Start(g)
     local saved,starter,muted,role=g.save,g.starter,g.soundMuted,g.role
     local saveDirty=g.saveDirty
     local swordRoute=g.swordRecipeRoute
+    local bowRoute=g.bowRecipeRoute
+    local staffRoute=g.staffRecipeRoute
     local arena=g.arena
     local contract=g.contract
     local theme=g.theme
+    local dailyMode,dailyConfig=g.dailyMode,g.dailyConfig
+    local runId,analyticsLog=g.analyticsRunId,g.analyticsLog
     g:Init(saved)
+    g.analyticsRunId=runId g.analyticsLog=analyticsLog
+    Analytics.ResetRun(g)
     g.saveDirty=saveDirty
     g.starter=starter
     g.role=role Builds.Apply(g)
     g.soundMuted=muted
     if swordRoute=="breaker" then g.swordRecipeRoute=swordRoute end
+    if bowRoute=="sniper" then g.bowRecipeRoute=bowRoute end
+    if staffRoute=="zone" then g.staffRecipeRoute=staffRoute end
     if Survival.Arenas[arena] then g.arena=arena end
     if Survival.Contracts[contract] then g.contract=contract end
     if Content.Themes[theme] and (theme==1 or Content.Themes[theme].arena==g.arena) then g.theme=theme end
+    if dailyMode and dailyConfig then
+        g.dailyMode=true g.dailyConfig=dailyConfig
+        math.randomseed(dailyConfig.seed)
+    else
+        g.dailyMode=false g.dailyConfig=nil
+    end
     local rule=Content.Contracts[g.contract]
     if rule.initialPotions then g.player.potions=rule.initialPotions end
     g.weapon=starter
@@ -128,6 +156,8 @@ function Survival.Start(g)
     for _,b in ipairs(Survival.Arenas[g.arena].pillars) do
         g.pillars[#g.pillars+1]={x=b.x,y=b.y,w=b.w,h=b.h}
     end
+    Analytics.Track(g,"run_start",{mode=g.dailyMode and "daily" or g.contract>1 and "contract" or g.theme>1 and "theme" or "standard",
+        weapon=g.starter,role=g.role,arena=g.arena})
     g:BeginWave()
 end
 
@@ -148,7 +178,7 @@ function Survival.BeginWave(g)
     g.waveActive=true
     g.state="playing"
     g.enemies={} g.shots={} g.hazards={} g.drops={} g.effects={} g.floats={}
-    g.melee={} g.particles={} g.combo=0 g.comboTime=0 g.shake=0 g.hitPulse=0
+    g.melee={} g.particles={} g.emberZones={} g.combo=0 g.comboTime=0 g.shake=0 g.hitPulse=0
     g.counterTime=0 g.counterRecovery=0 g.counterFlash=0
     g.player.dashTime=0 g.player.dashingThisFrame=false g.player.dashRewarded=false
     for _,w in ipairs(g.loadout) do w.swing=false end
@@ -163,7 +193,7 @@ function Survival.BeginWave(g)
     if core and core.wave==g.wave-1 and g:RecipeStatus(core.kind).tier>0 then
         g:Effect(g.player.x,g.player.y,150,"evolve")
         g:Float(g.player.x,g.player.y-28,core.name.." · 成型",{255,211,114})
-        g.sfx[#g.sfx+1]={kind="evolve",x=g.player.x}
+        g.sfx[#g.sfx+1]={kind="evolve",x=g.player.x,haptic="medium"}
     end
     g:Banner(Survival.Arenas[g.arena].name.." · 第 "..g.wave.." / 8 波 · 生存 "..g.waveDuration.." 秒")
     Director.BeginWave(g)
@@ -211,6 +241,10 @@ function Survival.Stats(g,w,definitions,loadout)
         stats.damage=stats.damage*1.9
         stats.cooldown=stats.cooldown*1.35
         stats.heavy=true
+    elseif w.kind==2 and g.weaponEvolutions[2] and g.bowRecipeRoute=="sniper" then
+        stats.damage=stats.damage*1.55
+        stats.pierce=stats.pierce+1
+        stats.sniper=true
     end
     return stats
 end
@@ -231,6 +265,7 @@ function Survival.Pickup(g,item)
         g.waveIncome=g.waveIncome+item.value
         if item.treasure then Trials.CompletedBounty(g,item) end
     end
+    if g.sfx and #g.sfx<24 then g.sfx[#g.sfx+1]={kind="pickup",x=item.x} end
 end
 
 ---@param g table
@@ -331,7 +366,9 @@ function Survival.EndWave(g)
     -- cannot raise this wave's interest or pay again on a repeated end call.
     local riskReward=Trials.ResolveRisk(g)
     g.lastWave={kills=g.waveKills,materials=g.waveIncome,interest=interest,harvest=harvest,riskReward=riskReward}
-    g.enemies={} g.shots={} g.hazards={} g.drops={} g.melee={} g.particles={}
+    Analytics.Track(g,"wave_complete",{wave=g.wave,hp_pct=math.floor(g.player.hp/math.max(1,g.player.maxHp)*100),
+        exited_early=(g.trial and g.trial.exit and g.trial.exit.used)==true,gold=g.gold})
+    g.enemies={} g.shots={} g.hazards={} g.drops={} g.melee={} g.particles={} g.emberZones={}
     g.echoes={}
     for _,w in ipairs(g.loadout) do w.swing=false end
     if g.wave>=g.waveMax then g:Finish(true) return end
@@ -478,10 +515,16 @@ function Survival.Buy(g,index)
         end
         p.speed=math.max(100,p.speed) p.haste=math.max(0.25,p.haste)
         p.crit=math.min(0.85,p.crit)
+        p.dashHaste=math.min(0.55,p.dashHaste or 0)
         g.items[#g.items+1]=offer.item.name
     end
     g.gold=g.gold-offer.cost offer.sold=true offer.locked=false
     g.shopRevision=g.shopRevision+1
+    if fusedTier then Achievements.Unlock(g,"first_fuse") end
+    if g.sfx and #g.sfx<24 then
+        g.sfx[#g.sfx+1]={kind=fusedTier and "fuse" or "buy",x=g.player.x,haptic=fusedTier and "light" or nil}
+    end
+    Analytics.Track(g,"shop_first_buy",{wave=g.wave,item_type=offer.type,fused=fusedTier~=nil},"shop_first_buy")
     return true,"购买成功",fusedTier
 end
 
@@ -523,6 +566,7 @@ function Survival.FreeReroll(g)
     g.shop=offers state.credits=state.credits-1
     state.message="已使用免费刷新"
     g.shopRevision=g.shopRevision+1
+    Analytics.Track(g,"ad_action",{placement="shop_reroll",stage="use",msg="ok"})
     return true,"已使用免费刷新"
 end
 ---@param g table

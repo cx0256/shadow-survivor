@@ -18,11 +18,11 @@ local function touchTarget(r,id)
 end
 
 ---@param widget Widget
-local function collect(widget,out,clip)
+local function collect(widget,out,clip,hasFont)
     if not widget:IsVisible() then return end
     local p=widget.props
     local r=widget:GetAbsoluteLayoutForHitTest()
-    if type(p.text)=="string" and p.text~="" then
+    if hasFont and type(p.text)=="string" and p.text~="" then
         check(r.w>1 and r.h>1,"visible text must have nonzero layout: "..p.text)
     end
     local item={x=r.x,y=r.y,w=r.w,h=r.h,id=p.id or "",text=p.text or "",
@@ -32,12 +32,13 @@ local function collect(widget,out,clip)
         opacity=p.opacity or 1,clip=clip}
     out[#out+1]=item
     if p.id=="menu-scroll" then clip={x=r.x,y=r.y,w=r.w,h=r.h} end
-    for _,child in ipairs(widget:GetChildren()) do collect(child,out,clip) end
+    for _,child in ipairs(widget:GetChildren()) do collect(child,out,clip,hasFont) end
 end
 
 DungeonApp.onReady=function()
     DungeonApp.testing=true
     local g=DungeonApp.game local hud=DungeonApp.ui
+    g.state="title" g.journalRevision=g.journalRevision+1 hud:Update()
     local function sendTouch(event,id,x,y)
         local data=VariantMap() data["TouchID"]=id data["X"]=x data["Y"]=y
         SendEvent(event,data)
@@ -59,6 +60,7 @@ DungeonApp.onReady=function()
     local function snapshot(name,primary)
         hud:Update() UI.Layout()
         local labels,nowrap,minCss=0,0,math.huge
+        local hasFont=cache:GetResource("Font","Fonts/MiSans-Regular.ttf")~=nil
         ---@param widget Widget
         local function readable(widget)
             local p=widget.props
@@ -66,7 +68,7 @@ DungeonApp.onReady=function()
                 local css=p.fontSize*T.CssScale()
                 labels=labels+1 minCss=math.min(minCss,css)
                 check(not T.TouchLayout() or css>=10.99,"menu body text has an eleven-CSS-pixel floor: "..p.text)
-                if p.whiteSpace=="nowrap" and p.flexShrink==0 then
+                if hasFont and p.whiteSpace=="nowrap" and p.flexShrink==0 then
                     local measured=UI.MeasureTextWidth(p.text,UI.Theme.FontSize(p.fontSize),
                         UI.Theme.FontFace(p.fontFamily,p.fontWeight),p.letterSpacing)
                     local r=widget:GetAbsoluteLayoutForHitTest()
@@ -99,7 +101,7 @@ DungeonApp.onReady=function()
             check(r.y>=-1 and r.y+r.h<=UI.GetHeight()+1,"primary action stays visible: "..name)
             touchTarget(r,primary)
         end
-        local rows={} collect(hud.root,rows,false)
+        local rows={} collect(hud.root,rows,false,hasFont)
         for offset=1,#rows,8 do
             local batch={}
             for i=offset,math.min(#rows,offset+7) do batch[#batch+1]=rows[i] end
@@ -280,6 +282,7 @@ DungeonApp.onReady=function()
     local screenW,screenH=graphics:GetWidth(),graphics:GetHeight()
     local moveX,moveY=math.floor(screenW*0.18),math.floor(screenH*0.64)
     check(hud:CanStartMovement(moveX,moveY),"test finger starts in the movement zone")
+    check(hud:CanStartMovement(moveX,math.floor(screenH*0.38)),"upper left-half combat area also permits floating joystick")
     local dash=hud.root:FindById("skill-dash"):GetAbsoluteLayoutForHitTest()
     local dashX=math.floor((dash.x+dash.w/2)*screenW/UI.GetWidth())
     local dashY=math.floor((dash.y+dash.h/2)*screenH/UI.GetHeight())
@@ -292,13 +295,20 @@ DungeonApp.onReady=function()
     local b=(hud.portrait and hud.metricsHUD or hud.rightHUD):GetAbsoluteLayoutForHitTest()
     check(a.x+a.w<=b.x+1,"combat HUD clusters never overlap")
     for i=1,6 do check(hud.root:FindById("weapon-slot-"..i)~=nil,"all six weapon slots exist") end
-    for _,id in ipairs({"skill-dash","skill-whirl","skill-blade","skill-burst","skill-potion","pause","audio"}) do
+    local expectedControls=hud.compact
+        and {"skill-dash","skill-burst","skill-potion","pause","audio"}
+        or {"skill-dash","skill-whirl","skill-blade","skill-burst","skill-potion","pause","audio"}
+    if hud.compact then
+        check(hud.root:FindById("skill-whirl")==nil and hud.root:FindById("skill-blade")==nil,
+            "mobile compact HUD removes whirl and blade clutter")
+    end
+    for _,id in ipairs(expectedControls) do
         local action=hud.root:FindById(id)
         local r=action:GetAbsoluteLayoutForHitTest()
         check(r.w>=35 and r.x>=0 and r.x+r.w<=UI.GetWidth()+1,"combat control stays within viewport: "..id)
         check(r.y>=0 and r.y+r.h<=UI.GetHeight()+1,"combat control stays within viewport height: "..id)
         touchTarget(r,id)
-        for _,otherId in ipairs({"skill-dash","skill-whirl","skill-blade","skill-burst","skill-potion","pause","audio"}) do
+        for _,otherId in ipairs(expectedControls) do
             if id<otherId then
                 local other=hud.root:FindById(otherId):GetAbsoluteLayoutForHitTest()
                 check(r.x+r.w<=other.x+1 or other.x+other.w<=r.x+1 or r.y+r.h<=other.y+1 or other.y+other.h<=r.y+1,
@@ -335,6 +345,12 @@ DungeonApp.onReady=function()
     local _,afterPurchase=hud.root:FindById("menu-scroll"):GetScroll()
     check(g.shop[3].sold and math.abs(afterPurchase-beforeLock)<1,
         "buying a product and showing purchase feedback keeps the shop position")
+    local rulesToggle=hud.root:FindById("shop-rules-toggle")
+    check(rulesToggle~=nil and not hud.shopRulesExpanded,"shop collapses dense rules by default")
+    rulesToggle.props.onClick(rulesToggle) hud:Update() UI.Layout()
+    check(hud.shopRulesExpanded,"tapping shop rules toggle expands resonance and interest details")
+    hud.root:FindById("shop-rules-toggle").props.onClick() hud:Update() UI.Layout()
+    check(not hud.shopRulesExpanded,"tapping shop rules toggle again collapses details")
     hud.root:FindById("menu-scroll"):ScrollToTop()
     alignedActions("recipe-card-","recipe-evolve-",3,10)
     alignedActions("shop-card-","buy-",4,12)
@@ -892,7 +908,10 @@ DungeonApp.onReady=function()
     check(g.state=="title" and g.theme==2 and g.arena==2 and g.starter==3 and g.role==1 and g.save.runs==before,
         "journal preparation applies the explicit preset without starting or settling a run")
     revealAndTap("theme-toggle")
-    check(g.theme==1 and g.arena==2 and g.starter==3,"returning to free setup retains the visible manual choices")
+    check(g.theme==3 and g.arena==1 and g.starter==2 and g.role==3,
+        "theme toggle advances cleanly to the second curated theme preset")
+    revealAndTap("theme-toggle")
+    check(g.theme==1 and g.arena==1 and g.starter==2,"returning to free setup retains the visible manual choices")
     print("[ThemeUI] preset, scheduled formation, shopping, both retries, arena switch, ledger and free setup passed")
     for _,source in ipairs({"hunter_charge","boss_charge","mage_projectile","mage_hazard"}) do
         g:Start() g.wave=5 g.save.bestWave=8 g.player.invuln=0

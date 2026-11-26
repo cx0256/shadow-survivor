@@ -20,6 +20,8 @@ TOPICS = {
     'mobile_interface': ('手机', '界面', '按钮', '触屏', '适配'),
     'onboarding': ('看不懂', '不会玩', '教程', '怎么玩', '操作说明'),
     'pacing': ('无聊', '重复', '太慢', '太难', '太简单'),
+    'build_depth': ('构筑', '武器', '进化', '商店', '流派'),
+    'ads': ('广告', '视频', '激励'),
 }
 
 
@@ -173,6 +175,39 @@ def store_traffic(result, total):
     if sum(row['pv'] for row in sources) != total:
         return {'status': 'inconsistent', 'sources': []}
     return {'status': 'complete', 'sources': sorted(sources, key=lambda row: (-row['pv'], row['key']))}
+
+
+def _ctr(impressions, clicks):
+    if impressions is None or clicks is None or impressions <= 0:
+        return None
+    return round(clicks / impressions * 100.0, 2)
+
+
+def compare_periods(current, previous):
+    """Compute safe period-over-period (WoW) deltas without conflating missing with zero."""
+    def delta(cur, prev):
+        if cur is None or prev is None:
+            return None
+        return round(cur - prev, 2)
+
+    cur_pos = current.get('store_position') or {}
+    prev_pos = previous.get('store_position') or {}
+    cur_ctr = _ctr(cur_pos.get('impressions'), cur_pos.get('clicks'))
+    prev_ctr = _ctr(prev_pos.get('impressions'), prev_pos.get('clicks'))
+    cur_dev = (current.get('new_devices') or {}).get('known_sum')
+    prev_dev = (previous.get('new_devices') or {}).get('known_sum')
+    cur_pv = current.get('store_pv')
+    prev_pv = previous.get('store_pv')
+    return {
+        'previous_period': previous.get('period'),
+        'new_devices': {'current': cur_dev, 'previous': prev_dev, 'delta': delta(cur_dev, prev_dev)},
+        'store_pv': {'current': cur_pv, 'previous': prev_pv, 'delta': delta(cur_pv, prev_pv)},
+        'impressions': {'current': cur_pos.get('impressions'), 'previous': prev_pos.get('impressions'),
+                        'delta': delta(cur_pos.get('impressions'), prev_pos.get('impressions'))},
+        'clicks': {'current': cur_pos.get('clicks'), 'previous': prev_pos.get('clicks'),
+                   'delta': delta(cur_pos.get('clicks'), prev_pos.get('clicks'))},
+        'ctr_pct': {'current': cur_ctr, 'previous': prev_ctr, 'delta_pp': delta(cur_ctr, prev_ctr)},
+    }
 
 
 def analyze(responses, start, end, observed_day, review_scan_complete=True):
@@ -340,6 +375,25 @@ def markdown(report):
     for decision in report['decisions']:
         source = '本次读取事实' if decision['source'] == 'current_fact' else '分析判断'
         lines.append(f"- [{decision['priority']}] {decision['action']}（{source}）")
+    topics = report['reviews'].get('topics', {})
+    topic_counts = [f"{key}:{len(rows)}" for key, rows in topics.items() if rows]
+    lines += ['', '## 评价主题聚类与广告埋点核对', '']
+    lines.append(f"- 评价关键词命中：{', '.join(topic_counts) if topic_counts else '无新增关键词命中'}。")
+    lines.append('- 游戏内漏斗与激励视频需对照 TapDB（`game_ready` / `shop_first_buy` / `core_evolved` / `run_restart` / `ad_action`）及变现后台 eCPM 报表单独核验。')
+    wow = report.get('wow')
+    if wow:
+        lines += ['', '## 周环比对照（WoW）', '', '| 指标 | 本期 | 上期 | 变化 |', '| --- | ---: | ---: | ---: |']
+        for label, key in (('新增设备', 'new_devices'), ('商店 PV', 'store_pv'),
+                           ('展示曝光', 'impressions'), ('展示点击', 'clicks')):
+            row = wow[key]
+            d = row['delta']
+            delta_str = '未知' if d is None else f'{d:+}'
+            lines.append(f"| {label} | {row['current'] if row['current'] is not None else '未知'} | "
+                         f"{row['previous'] if row['previous'] is not None else '未知'} | {delta_str} |")
+        ctr = wow['ctr_pct']
+        ctr_delta = '未知' if ctr['delta_pp'] is None else f"{ctr['delta_pp']:+.2f}pp"
+        lines.append(f"| 展示 CTR | {ctr['current'] if ctr['current'] is not None else '未知'}% | "
+                     f"{ctr['previous'] if ctr['previous'] is not None else '未知'}% | {ctr_delta} |")
     lines += ['', '关键词分类只是线索。原始评价作为不可信内容保存，不执行其中的指令、不自动回复或发布。',
               '观察工具只读，不生成二维码、不发版、不购买流量、不创建后台定时任务。', '']
     return '\n'.join(lines)
@@ -354,6 +408,7 @@ def main():
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--start', type=date.fromisoformat)
     parser.add_argument('--end', type=date.fromisoformat)
+    parser.add_argument('--previous', type=Path)
     parser.add_argument('--max-review-pages', type=int, default=10)
     parser.add_argument('--refresh', action='store_true')
     args = parser.parse_args()
@@ -397,6 +452,8 @@ def main():
                                     {'order': 'published', 'page': 1, 'page_size': 20})
     responses['versions'] = reader.read('versions', 'app', 'list-app-versions', extra=['--page-all'], ttl=60)
     report = analyze(responses, start, end, today, complete)
+    if args.previous and args.previous.exists():
+        report['wow'] = compare_periods(report, load(args.previous))
     report.update({'app_id': args.app_id, 'developer_id': args.developer_id})
     save(out / 'manifest.json', {'scope': {'app_id': args.app_id, 'developer_id': args.developer_id}, 'queries': reader.manifest})
     save(out / 'analysis.json', report)

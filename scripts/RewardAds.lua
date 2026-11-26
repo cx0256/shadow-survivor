@@ -10,7 +10,12 @@
 ---@field Request fun(g: table): boolean, string
 ---@field Update fun(g: table, dt: number)
 ---@field View fun(g: table): table
+---@field CanOfferRevive fun(g: table): boolean
+---@field RequestRevive fun(g: table): boolean, string
+---@field ReviveView fun(g: table): table
 local Ads={Enabled=true}
+---@type AnalyticsAPI
+local Analytics=require "Analytics"
 -- Enabled after Maker activation and this project's local @runtime.ad were
 -- verified on 2026-11-16. The host still controls actual ad availability.
 local TIMEOUT=30
@@ -26,12 +31,14 @@ local function inShop(g)
 end
 function Ads.Init(g)
     -- Object identity isolates late callbacks even when Start reuses g.
-    g.rewardAd={claimed=false,credits=0,pending=false,locked=false,cooldown=0,message=""}
+    g.rewardAd={claimed=false,credits=0,pending=false,locked=false,cooldown=0,message="",
+        reviveUsed=false,revivePending=false,reviveLocked=false,reviveCooldown=0,reviveMessage=""}
 end
 function Ads.EndRun(g)
     local state=g.rewardAd
     if not state then return end
     state.ended=true state.credits=0 state.pending=false state.locked=false
+    state.revivePending=false state.reviveLocked=false
     changed(g)
 end
 function Ads.SetHost(g,host,enabled)
@@ -41,7 +48,7 @@ function Ads.SetHost(g,host,enabled)
 end
 function Ads.Locked(g)
     local state=g.rewardAd
-    return state~=nil and state.locked==true
+    return state~=nil and (state.locked==true or state.reviveLocked==true)
 end
 function Ads.CanRefresh(g)
     for _,offer in ipairs(g.shop or {}) do if not offer.locked then return true end end
@@ -67,6 +74,7 @@ function Ads.Request(g)
     local state=g.rewardAd
     local request={done=false,age=0,timedOut=false}
     state.pending=request state.locked=true state.message="广告请求中…"
+    Analytics.Track(g,"ad_action",{placement="shop_reroll",stage="request",msg="start"})
     changed(g)
     local function finish(result)
         if request.done then return end
@@ -77,11 +85,14 @@ function Ads.Request(g)
             -- Commit once before any presentation callback. Never reroll here.
             state.claimed=true state.credits=1
             state.message=request.timedOut and "免费刷新已到账，下次商店可用" or "已获得1次免费刷新"
+            Analytics.Track(g,"ad_action",{placement="shop_reroll",stage="reward",msg=tostring(result.msg or "success")})
             if g.state~="shop" then g:Banner(state.message) end
         else
             state.cooldown=RETRY
-            state.message=type(result)=="table" and result.msg=="embed manual close"
-                and "完整观看后可领取免费刷新" or "广告暂不可用，请稍后重试"
+            local isClose=type(result)=="table" and result.msg=="embed manual close"
+            state.message=isClose and "完整观看后可领取免费刷新" or "广告暂不可用，请稍后重试"
+            Analytics.Track(g,"ad_action",{placement="shop_reroll",stage=isClose and "close" or "fail",
+                msg=type(result)=="table" and tostring(result.msg or "fail") or "malformed"})
         end
         changed(g)
     end
@@ -101,15 +112,87 @@ function Ads.Update(g,dt)
     local previous=math.ceil(state.cooldown)
     state.cooldown=math.max(0,state.cooldown-dt)
     if math.ceil(state.cooldown)~=previous then changed(g) end
+    local prevRevive=math.ceil(state.reviveCooldown or 0)
+    state.reviveCooldown=math.max(0,(state.reviveCooldown or 0)-dt)
+    if math.ceil(state.reviveCooldown)~=prevRevive then changed(g) end
     local request=state.pending
     if request then
         request.age=request.age+dt
         if not request.timedOut and request.age>=TIMEOUT then
             request.timedOut=true state.locked=false
             state.message="广告结果尚未返回，可继续购物"
+            Analytics.Track(g,"ad_action",{placement="shop_reroll",stage="timeout",msg="30s"})
             changed(g)
         end
     end
+    local rReq=state.revivePending
+    if rReq then
+        rReq.age=rReq.age+dt
+        if not rReq.timedOut and rReq.age>=TIMEOUT then
+            rReq.timedOut=true state.reviveLocked=false
+            state.reviveMessage="广告结果尚未返回，可直接结算"
+            Analytics.Track(g,"ad_action",{placement="revive",stage="timeout",msg="30s"})
+            changed(g)
+        end
+    end
+end
+
+function Ads.CanOfferRevive(g)
+    local state=g.rewardAd
+    return g.wave>=4 and g.wave<=8 and not g.settled and state~=nil and not state.reviveUsed and hasHost(g)
+end
+
+function Ads.RequestRevive(g)
+    local state=g.rewardAd
+    if g.state~="revive" or not Ads.CanOfferRevive(g) then return false,"当前不可复活" end
+    if state.revivePending then return false,"正在等待广告结果" end
+    if (state.reviveCooldown or 0)>0 then return false,"请稍后重试" end
+    local request={done=false,age=0,timedOut=false}
+    state.revivePending=request state.reviveLocked=true state.reviveMessage="广告请求中…"
+    Analytics.Track(g,"ad_action",{placement="revive",stage="request",msg="start"})
+    changed(g)
+    local function finish(result)
+        if request.done then return end
+        request.done=true
+        if g.rewardAd~=state or state.ended or g.settled or g.state~="revive" then return end
+        state.revivePending=false state.reviveLocked=false
+        if type(result)=="table" and result.success==true and not state.reviveUsed then
+            state.reviveUsed=true
+            state.reviveMessage="复活成功"
+            Analytics.Track(g,"ad_action",{placement="revive",stage="reward",msg=tostring(result.msg or "success")})
+            if type(g.ApplyRevive)=="function" then g:ApplyRevive() end
+        else
+            state.reviveCooldown=RETRY
+            local isClose=type(result)=="table" and result.msg=="embed manual close"
+            state.reviveMessage=isClose and "完整观看后方可复活" or "广告暂不可用，请重试或直接结算"
+            Analytics.Track(g,"ad_action",{placement="revive",stage=isClose and "close" or "fail",
+                msg=type(result)=="table" and tostring(result.msg or "fail") or "malformed"})
+        end
+        changed(g)
+    end
+    local called,accepted=pcall(function()
+        return g.rewardAdHost:ShowRewardVideoAd(finish)
+    end)
+    if (not called or accepted~=true) and not request.done then
+        finish({success=false})
+    end
+    return true,state.reviveMessage
+end
+
+function Ads.ReviveView(g)
+    local state=g.rewardAd
+    local view={visible=false,disabled=true,text="看视频复活 · 恢复60%生命",hint="每局限 1 次自愿复活"}
+    if not state or g.state~="revive" or not Ads.CanOfferRevive(g) then return view end
+    view.visible=true
+    if state.revivePending then
+        view.text=state.reviveLocked and "广告请求中…" or "广告结果待确认"
+    elseif (state.reviveCooldown or 0)>0 then
+        view.text="稍后重试（"..math.ceil(state.reviveCooldown).."秒）"
+    else
+        view.disabled=false
+    end
+    if state.reviveMessage~="" then view.hint=state.reviveMessage end
+    return view
 end
 function Ads.View(g)
     local state=g.rewardAd

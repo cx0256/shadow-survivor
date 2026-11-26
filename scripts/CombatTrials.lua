@@ -22,6 +22,8 @@ local Trials={}
 local RewardAds=require "RewardAds"
 ---@type RunContentAPI
 local Content=require "RunContent"
+---@type AchievementsAPI
+local Achievements=require "Achievements"
 function Trials.Init(g)
     g.trial={} g.trialWins=0 g.trialTimeSaved=0 g.trialExits=0 g.lastTrial=nil
     g.challengeAttempts=0 g.challengeWins=0 g.challengeGold=0
@@ -257,6 +259,7 @@ function Trials.Frame(g,dt)
                 gate.used=true g.trialTimeSaved=g.trialTimeSaved+g.waveTime g.waveTime=0
                 g.trialExits=g.trialExits+1
                 g:RecordJournal("feat")
+                if g.trialExits>=3 then Achievements.Unlock(g,"three_exits") end
             end
         else gate.departing=false gate.progress=0 end
     end

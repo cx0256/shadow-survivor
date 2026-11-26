@@ -47,6 +47,12 @@ local Trials=require "CombatTrials"
 local WeaponEvolutions=require "WeaponEvolutions"
 local ProgressSave=require "ProgressSave"
 local RewardAds=require "RewardAds"
+---@type AnalyticsAPI
+local Analytics=require "Analytics"
+---@type DailyTrialAPI
+local DailyTrial=require "DailyTrial"
+---@type AchievementsAPI
+local Achievements=require "Achievements"
 local Dungeon = {}
 Dungeon.__index = Dungeon
 
@@ -129,6 +135,9 @@ function Dungeon:Init(saved)
     self.runTime=0
     self.gold=0
     self.kills=0
+    self.damageTaken=0
+    self.pendingDefeatSource=false
+    self.reviveCountdown=0
     self.settled=false
     self.newBestWave=false
     self.saveDirty=false
@@ -174,6 +183,7 @@ function Dungeon:BuyShop(index) return Survival.Buy(self,index) end
 function Dungeon:RerollShop() return Survival.Reroll(self) end
 function Dungeon:FreeRerollShop() return Survival.FreeReroll(self) end
 function Dungeon:RequestRewardAd() return RewardAds.Request(self) end
+function Dungeon:RequestReviveAd() return RewardAds.RequestRevive(self) end
 function Dungeon:ShopLocked() return RewardAds.Locked(self) end
 function Dungeon:RerollCost() return Survival.RerollCost(self) end
 function Dungeon:LockOffer(index) Survival.Lock(self,index) end
@@ -188,8 +198,27 @@ function Dungeon:RiskBlocksPotion() return Trials.BlocksPotion(self) end
 function Dungeon:RecipeStatus(kind,route) return WeaponEvolutions.Status(self,kind,route) end
 function Dungeon:EvolveWeapon(kind,route) return WeaponEvolutions.Evolve(self,kind,route) end
 function Dungeon:SelectSwordRoute(route) return WeaponEvolutions.SelectSwordRoute(self,route) end
+function Dungeon:SelectWeaponRoute(kind,route) return WeaponEvolutions.SelectRoute(self,kind,route) end
 function Dungeon:RecordJournal(event) return ProgressSave.RecordJournal(self,event) end
 function Dungeon:MasteryGoals() return ProgressSave.Goals(self.save.journal) end
+function Dungeon:BranchGoals() return ProgressSave.BranchGoals(self.save.journal) end
+function Dungeon:Unlocks(unlockAll) return ProgressSave.Unlocks(self.save,unlockAll) end
+
+function Dungeon:SubmitQuickFeedback(topic)
+    if topic~="smooth" and topic~="ui_crowded" and topic~="too_hard" then return false end
+    self.save.journal.feedbackPrompted=math.min(2,(self.save.journal.feedbackPrompted or 0)+1)
+    self.save.journal.lastFeedback=topic
+    self.saveDirty=true
+    self.journalRevision=self.journalRevision+1
+    Analytics.Track(self,"quick_feedback",{topic=topic,wave=self.wave,runs_total=self.save.runs})
+    return true
+end
+
+function Dungeon:DismissFeedbackPrompt()
+    self.save.journal.feedbackPrompted=math.min(2,(self.save.journal.feedbackPrompted or 0)+1)
+    self.saveDirty=true
+    self.journalRevision=self.journalRevision+1
+end
 
 function Dungeon:Banner(text)
     self.banner=text
@@ -321,18 +350,71 @@ function Dungeon:Hurt(damage,source)
             self.perfectDodges=self.perfectDodges+1
             self:Float(p.x,p.y-52,"完美闪避 · 反击！",{121,245,206})
             self:Effect(p.x,p.y,58,"counter")
+            if self.sfx and #self.sfx<24 then self.sfx[#self.sfx+1]={kind="counter",x=p.x,haptic="light"} end
         end
         return
     end
     if p.invuln>0 then return end
     local amount=math.max(1,math.floor(damage-p.def))
     p.hp=math.max(0,p.hp-amount)
+    self.damageTaken=(self.damageTaken or 0)+amount
     p.invuln=0.55 p.hit=0.24
     self:Float(p.x,p.y-40,"-"..amount,{244,105,91})
+    if self.sfx and #self.sfx<24 then self.sfx[#self.sfx+1]={kind="hurt",x=p.x,haptic="heavy"} end
     if p.hp<=0 then
-        self.defeatSource=DEFEAT_FEEDBACK[source] and source or "unknown"
+        local fatal=DEFEAT_FEEDBACK[source] and source or "unknown"
+        if self.wave>=4 and RewardAds.CanOfferRevive(self) then
+            self.pendingDefeatSource=fatal
+            self.reviveCountdown=8.0
+            self.state="revive"
+            return
+        end
+        self.defeatSource=fatal
         self:Finish(false)
     end
+end
+
+function Dungeon:DeclineRevive()
+    if self.state~="revive" or RewardAds.Locked(self) then return false end
+    self.defeatSource=self.pendingDefeatSource or "unknown"
+    self.pendingDefeatSource=false
+    self.reviveCountdown=0
+    self:Finish(false)
+    return true
+end
+
+function Dungeon:ApplyRevive()
+    if self.state~="revive" or self.settled then return false end
+    local p=self.player
+    p.hp=math.max(1,math.ceil(p.maxHp*0.6))
+    p.invuln=2.0
+    p.hit=0
+    self.pendingDefeatSource=false
+    self.reviveCountdown=0
+    self.state="playing"
+    for _,e in ipairs(self.enemies) do
+        if not e.dead and e.born>=0.5 then
+            local dx,dy=e.x-p.x,e.y-p.y
+            local d=math.sqrt(dx*dx+dy*dy)
+            if d<180 then
+                local nx,ny=d>0.001 and dx/d or 1, d>0.001 and dy/d or 0
+                e.kickX=(e.kickX or 0)+nx*420
+                e.kickY=(e.kickY or 0)+ny*420
+                e.stagger=math.max(e.stagger or 0,0.5)
+            end
+        end
+    end
+    for i=#self.shots,1,-1 do
+        local s=self.shots[i]
+        if s.enemy and (s.x-p.x)^2+(s.y-p.y)^2<=180^2 then table.remove(self.shots,i) end
+    end
+    for i=#self.hazards,1,-1 do
+        local h=self.hazards[i]
+        if (h.x-p.x)^2+(h.y-p.y)^2<=180^2 then table.remove(self.hazards,i) end
+    end
+    self:Effect(p.x,p.y,180,"burst")
+    self:Banner("复活成功 · 恢复 60% 生命")
+    return true
 end
 
 function Dungeon:DefeatFeedback()
@@ -362,7 +444,16 @@ function Dungeon:Finish(cleared)
     self.newBestWave=self.wave>self.save.bestWave
     self.save.bestWave=math.max(self.save.bestWave,self.wave)
     self:RecordJournal("finish")
+    DailyTrial.Settle(self)
+    Achievements.EvaluateFinish(self,cleared)
     self.saveDirty=true
+    if self.sfx and #self.sfx<24 then
+        self.sfx[#self.sfx+1]={kind=cleared and "win" or "lose",x=self.player.x,haptic=cleared and "medium" or "heavy"}
+    end
+    local core=self.recipeUnlocks[1]
+    local coreId=core and (core.kind.."_"..tostring(core.route or "base")) or "none"
+    Analytics.Track(self,"run_end",{result=cleared and "win" or "dead",wave=self.wave,
+        defeat_src=tostring(self.defeatSource or ""),core_id=coreId,sec=math.floor(self.runTime)},"run_end")
 end
 
 
@@ -410,9 +501,10 @@ end
 
 function Dungeon:Shoot(kind,angle,damage,pierce)
     local p=self.player
-    local speed=kind=="arrow" and 690 or kind=="fireball" and 370 or 530
-    self.shots[#self.shots+1]={x=p.x,y=p.y,vx=math.cos(angle)*speed,vy=math.sin(angle)*speed,
-        kind=kind,originKind=kind=="arrow" and 2 or kind=="fireball" and 3 or 1,bounces=0,
+    local sniper=kind=="arrow" and self.weaponEvolutions[2] and self.bowRecipeRoute=="sniper"
+    local speed=(kind=="arrow" and 690 or kind=="fireball" and 370 or 530)*(sniper and 1.25 or 1)
+    self.shots[#self.shots+1]={x=p.x,y=p.y,originX=p.x,originY=p.y,vx=math.cos(angle)*speed,vy=math.sin(angle)*speed,
+        kind=kind,originKind=kind=="arrow" and 2 or kind=="fireball" and 3 or 1,bounces=0,sniper=sniper,sniperHits=0,
         damage=damage,r=kind=="fireball" and 9 or 4,life=1.3,hits={},remaining=kind=="arrow" and (pierce or 2) or kind=="blade" and 6 or 1,enemy=false}
 end
 
@@ -422,10 +514,11 @@ function Dungeon:Attack(angle,slot)
     if not w then return end
     local stats=self:WeaponStats(w)
     if self.counterTime>0 then
-        stats.damage=stats.damage*1.8
+        local mult=1.8+(p.counterBonus or 0)
+        stats.damage=stats.damage*mult
         self.counterTime=0
         self:Effect(p.x,p.y,72,"counter")
-        self:Float(p.x,p.y-42,"反击 ×1.8",{121,245,206})
+        self:Float(p.x,p.y-42,string.format("反击 ×%.1f",mult),{121,245,206})
     end
     p.aim=angle w.angle=angle
     if w.kind==1 then
@@ -446,8 +539,9 @@ function Dungeon:Cast(skill)
         p.potions=p.potions-1 p.hp=math.min(p.maxHp,p.hp+p.maxHp*0.45)
         self:Effect(p.x,p.y,50,"heal")
     elseif skill=="dash" and p.dashCd<=0 then
-        p.dashTime=0.17 p.dashCd=1.2 p.invuln=0.3
+        p.dashTime=0.17 p.dashCd=1.2*math.max(0.45,1-(p.dashHaste or 0)) p.invuln=0.3
         p.dashRewarded=false
+        if self.sfx and #self.sfx<24 then self.sfx[#self.sfx+1]={kind="dodge",x=p.x} end
     elseif skill=="whirl" and p.whirlCd<=0 then
         p.whirlCd=5 p.invuln=math.max(p.invuln,0.6)
         self:Effect(p.x,p.y,145,"whirl")
@@ -483,14 +577,29 @@ function Dungeon:UpdateShots(dt)
                 if shot.remaining<=0 then break end
                 if not hit.enemy.dead then
                     shot.hits[hit.enemy]=true
-                    self:DamageEnemy(hit.enemy,shot.damage,true,{x=x,y=y,knockback=shot.kind=="fireball" and 46 or 24})
+                    local hitDamage=shot.damage
+                    if shot.sniper then
+                        local hitsSoFar=shot.sniperHits or 0
+                        if hitsSoFar==0 then
+                            local ox,oy=shot.originX or x,shot.originY or y
+                            if (hit.enemy.x-ox)^2+(hit.enemy.y-oy)^2>=180^2 then
+                                hitDamage=hitDamage*1.45
+                                self.recipeStats.sniperHits=(self.recipeStats.sniperHits or 0)+1
+                            end
+                        else
+                            hitDamage=hitDamage*(0.8^hitsSoFar)
+                        end
+                        shot.sniperHits=hitsSoFar+1
+                    end
+                    self:DamageEnemy(hit.enemy,hitDamage,true,{x=x,y=y,knockback=shot.kind=="fireball" and 46 or 24})
                     shot.remaining=shot.remaining-1
                     if shot.kind=="fireball" then
                         local bx,by=x+(nx-x)*hit.t,y+(ny-y)*hit.t
                         self:Effect(bx,by,72,"fire")
+                        WeaponEvolutions.OnFireballImpact(self,bx,by,hitDamage)
                         for _,e in ipairs(self.enemies) do
                             if e~=hit.enemy and not e.dead and distance({x=bx,y=by},e)<72+e.r and self:WallFraction(bx,by,e.x,e.y,2)>=1 then
-                                self:DamageEnemy(e,shot.damage*0.65,true)
+                                self:DamageEnemy(e,hitDamage*0.65,true)
                             end
                         end
                     end
@@ -598,6 +707,7 @@ function Dungeon:UpdateEnemy(e,dt)
         elseif e.bossCd<=0 then
             e.bossCd=e.hp<e.maxHp/2 and 2.3 or 3.5
             e.windup=0.85 e.chargeX=math.cos(a) e.chargeY=math.sin(a)
+            if self.sfx and #self.sfx<24 then self.sfx[#self.sfx+1]={kind="boss_warn",x=e.x} end
             local reach=420*0.55
             e.chargeDistance=reach*self:WallFraction(e.x,e.y,
                 e.x+e.chargeX*reach,e.y+e.chargeY*reach,e.r)
@@ -636,6 +746,14 @@ function Dungeon:Update(dt,mx,my)
     -- Stop immediately at a menu or terminal state; shopping never catches up.
     if dt<=0 then return end
     RewardAds.Update(self,dt)
+    if self.state=="revive" then
+        self.time=self.time+dt
+        if not RewardAds.Locked(self) then
+            self.reviveCountdown=math.max(0,(self.reviveCountdown or 0)-dt)
+            if self.reviveCountdown<=0 then self:DeclineRevive() end
+        end
+        return
+    end
     if self.state~="playing" then self.time=self.time+dt return end
     local steps=math.max(1,math.ceil(dt/0.034))
     local step=dt/steps
@@ -724,6 +842,7 @@ function Dungeon:Step(dt,mx,my)
     end
     self:UpdateShots(dt)
     if self.state~="playing" then return end
+    WeaponEvolutions.UpdateZones(self,dt)
     -- Defer structural removal until all recursive damage callbacks finish.
     for i=#self.enemies,1,-1 do if self.enemies[i].dead then table.remove(self.enemies,i) end end
     for i=#self.effects,1,-1 do

@@ -10,6 +10,12 @@ local Trials=require "CombatTrials"
 ---@type DungeonModuleAPI
 local Dungeon=require "Dungeon"
 local RewardAds=require "RewardAds"
+---@type AnalyticsAPI
+local Analytics=require "Analytics"
+---@type DailyTrialAPI
+local DailyTrial=require "DailyTrial"
+---@type AchievementsAPI
+local Achievements=require "Achievements"
 local Screens={}
 local C=T.C
 
@@ -35,6 +41,7 @@ end
 function Screens.Title(hud)
     local g=hud.game
     local compact=UI.GetWidth()<760
+    local unlocks=g:Unlocks(DungeonApp and DungeonApp.testing or false)
     ---@type Widget[]
     local intro={T.Label("S H A D O W   /   S U R V I V O R S",10,C.gold),
         T.Label("暗影幸存者",compact and 30 or 34,C.paper),T.Rule(C.gold),
@@ -46,21 +53,26 @@ function Screens.Title(hud)
         table.remove(intro,4)
         table.remove(intro,1) -- The fixed header already carries the English kicker.
     end
-    intro[#intro+1]=T.Button("场景 · "..Dungeon.Arenas[g.arena].name.."  [切换]",function()
-        g:SetArena(g.arena%#Dungeon.Arenas+1)
-    end,"100%","arena-toggle")
-    intro[#intro+1]=T.Label(Dungeon.Arenas[g.arena].desc,12,C.muted)
-    ---@type Widget[]
-    local choices={section("01","选择契约者")}
-    local roles={}
-    for i,role in ipairs(Builds.Roles) do
-        local index=i
-        local b=T.Button((g.role==i and "◆ " or "")..role.name,function() g.role=index hud.lastState="" end,compact and "48%" or "23%","role-"..i,g.role==i and "primary" or nil)
-        roles[#roles+1]=b
+    if unlocks.arenasAndThemes then
+        intro[#intro+1]=T.Button("场景 · "..Dungeon.Arenas[g.arena].name.."  [切换]",function()
+            g:SetArena(g.arena%#Dungeon.Arenas+1)
+        end,"100%","arena-toggle")
+        intro[#intro+1]=T.Label(Dungeon.Arenas[g.arena].desc,12,C.muted)
     end
-    choices[#choices+1]=T.Row(roles,{flexWrap="wrap",gap=6})
-    choices[#choices+1]=T.Label(Builds.Roles[g.role].desc,13,C.gold)
-    choices[#choices+1]=section("02","选择初始武器")
+    ---@type Widget[]
+    local choices={}
+    if unlocks.roles then
+        choices[#choices+1]=section("01","选择契约者")
+        local roles={}
+        for i,role in ipairs(Builds.Roles) do
+            local index=i
+            local b=T.Button((g.role==i and "◆ " or "")..role.name,function() g.role=index hud.lastState="" end,compact and "48%" or "23%","role-"..i,g.role==i and "primary" or nil)
+            roles[#roles+1]=b
+        end
+        choices[#choices+1]=T.Row(roles,{flexWrap="wrap",gap=6})
+        choices[#choices+1]=T.Label(Builds.Roles[g.role].desc,13,C.gold)
+    end
+    choices[#choices+1]=section(unlocks.roles and "02" or "01","选择初始武器")
     local weaponCards={}
     for i,w in ipairs(Dungeon.Weapons) do
         local index=i
@@ -73,24 +85,43 @@ function Screens.Title(hud)
             flexGrow=1,flexShrink=0,padding=10,gap=8,borderColor=g.starter==i and T.Weapon[i] or C.line})
     end
     choices[#choices+1]=T.Row(weaponCards,{width="100%",flexWrap="wrap",alignItems="stretch",gap=7})
-    choices[#choices+1]=section("03","选择本局规则")
-    local contracts={}
-    for i,contract in ipairs(Dungeon.Contracts) do
-        local index=i
-        local selected=g.contract==i
-        local button=T.Button((selected and "◆ " or "")..contract.name,function() g:SetContract(index) end,
-            compact and "48%" or "23%","contract-select-"..i,selected and "primary" or nil)
-        button:SetDisabled(selected)
-        contracts[#contracts+1]=button
+    if unlocks.contracts then
+        choices[#choices+1]=section("03","选择本局规则")
+        local contracts={}
+        for i,contract in ipairs(Dungeon.Contracts) do
+            local index=i
+            local selected=g.contract==i
+            local button=T.Button((selected and "◆ " or "")..contract.name,function() g:SetContract(index) end,
+                compact and "48%" or "23%","contract-select-"..i,selected and "primary" or nil)
+            button:SetDisabled(selected)
+            contracts[#contracts+1]=button
+        end
+        choices[#choices+1]=T.Row(contracts,{width="100%",flexWrap="wrap",gap=6})
+        choices[#choices+1]=T.Label(Dungeon.Contracts[g.contract].desc,13,C.gold,nil,"contract-rule")
+        choices[#choices+1]=T.Label("每局只选一条规则，三档挑战互不叠加。通关获得记录标记。",12,C.muted)
     end
-    choices[#choices+1]=T.Row(contracts,{width="100%",flexWrap="wrap",gap=6})
-    choices[#choices+1]=T.Label(Dungeon.Contracts[g.contract].desc,13,C.gold,nil,"contract-rule")
-    choices[#choices+1]=T.Label("每局只选一条规则，三档挑战互不叠加。通关获得记录标记。",12,C.muted)
-    choices[#choices+1]=section("04","主题试玩")
-    choices[#choices+1]=T.Button("主题 · "..Dungeon.Themes[g.theme].name.."  [切换]",function()
-        g:SetTheme(g.theme%#Dungeon.Themes+1)
-    end,"100%","theme-toggle",g.theme>1 and "primary" or nil)
-    choices[#choices+1]=T.Label(Dungeon.Themes[g.theme].desc,13,C.gold,nil,"theme-rule")
+    if unlocks.arenasAndThemes then
+        choices[#choices+1]=section("04","主题试玩")
+        choices[#choices+1]=T.Button("主题 · "..Dungeon.Themes[g.theme].name.."  [切换]",function()
+            g:SetTheme(g.theme%#Dungeon.Themes+1)
+        end,"100%","theme-toggle",g.theme>1 and "primary" or nil)
+        choices[#choices+1]=T.Label(Dungeon.Themes[g.theme].desc,13,C.gold,nil,"theme-rule")
+    end
+    if unlocks.journal then
+        local cfg=DailyTrial.Config()
+        local best=g.save.journal.dailyBest and g.save.journal.dailyBest[cfg.dateKey] or 0
+        choices[#choices+1]=T.Button("今日暗影试炼 · 固定种子排行"..(best>0 and ("（最高 "..best.."）") or ""),function()
+            if g.state=="title" then
+                g.state="daily"
+                DailyTrial.RefreshLeaderboard(g)
+            end
+        end,"100%","open-daily")
+    end
+    if not unlocks.roles then
+        choices[#choices+1]=T.Label("完成 1 局解锁更多契约者；通关或游玩 3 局解锁新场景与挑战规则。",12,C.muted,nil,"title-unlock-hint")
+    elseif not unlocks.contracts then
+        choices[#choices+1]=T.Label("通关任意一局后，解锁三档独立挑战与完整图鉴。",12,C.muted,nil,"title-unlock-hint")
+    end
     local body=T.Row({T.Panel(intro,{id="title-intro",width=compact and "100%" or "36%",
         minHeight=(compact and 330 or 420)+T.ButtonHeight(),borderColor=C.gold,padding=compact and 14 or 22}),
         UI.Panel{id="title-choices",width=compact and "100%" or "61%",gap=10,children=choices}},
@@ -103,10 +134,12 @@ function Screens.Title(hud)
     if g.theme>1 then
         startText=Dungeon.Themes[g.theme].name..(g.contract>1 and (" · "..Dungeon.Contracts[g.contract].short) or "").." · 开始"
     end
-    return {body}, {T.Label(touch and "上滑选武器 · 左下拖动 · 自动攻击" or "WASD 移动 · 空格翻滚 · E 引燃 · Q 切换角色",T.TouchUnits(11),C.muted),
-        T.Row({T.Button(startText,function() g:Start() end,"64%","start","primary"),
-            T.Button("打法记录",function() if g.state=="title" then g.state="journal" end end,"34%","open-journal")},
-            {width="100%",justifyContent="space-between"})}
+    local footerActions={T.Button(startText,function() g:Start() end,unlocks.journal and "64%" or "100%","start","primary")}
+    if unlocks.journal then
+        footerActions[#footerActions+1]=T.Button("打法记录",function() if g.state=="title" then g.state="journal" end end,"34%","open-journal")
+    end
+    return {body}, {T.Label(touch and "左半屏拖动移动 · 3键操作 · 自动攻击" or "WASD 移动 · 空格翻滚 · E 引燃 · Q 切换角色",T.TouchUnits(11),C.muted),
+        T.Row(footerActions,{width="100%",justifyContent="space-between"})}
 end
 
 ---@param hud table
@@ -144,7 +177,8 @@ function Screens.Journal(hud)
         {id="journal-summary",width="100%",padding=12,gap=8,borderColor=C.gold}),section("01","核心图鉴")}
     ---@type {kind: number, route: string, id: string}[]
     local catalog={{kind=1,route="cleave",id="sword_cleave"},{kind=1,route="breaker",id="sword_breaker"},
-        {kind=2,route="base",id="bow_base"},{kind=3,route="base",id="staff_base"}}
+        {kind=2,route="base",id="bow_base"},{kind=2,route="sniper",id="bow_sniper"},
+        {kind=3,route="base",id="staff_base"},{kind=3,route="zone",id="staff_zone"}}
     ---@type table<number, number[]>
     local weaponColors=T.Weapon
     for _,build in ipairs(catalog) do
@@ -165,6 +199,12 @@ function Screens.Journal(hud)
     body[#body+1]=T.Row(roles,{width="100%",flexWrap="wrap"})
     body[#body+1]=section("03","熟练目标")
     for _,goal in ipairs(goals) do
+        body[#body+1]=T.Panel({T.Row({T.Label((goal.done and "◆ " or "◇ ")..goal.name,14,goal.done and C.jade or C.paper),
+            T.Label(goal.value.." / "..goal.target,12,C.gold)},{width="100%",justifyContent="space-between"}),
+            T.Label(goal.desc,12,C.muted)},
+            {id="mastery-"..goal.id,width="100%",minHeight=80,padding=10,gap=6})
+    end
+    for _,goal in ipairs(g:BranchGoals()) do
         body[#body+1]=T.Panel({T.Row({T.Label((goal.done and "◆ " or "◇ ")..goal.name,14,goal.done and C.jade or C.paper),
             T.Label(goal.value.." / "..goal.target,12,C.gold)},{width="100%",justifyContent="space-between"}),
             T.Label(goal.desc,12,C.muted)},
@@ -197,7 +237,77 @@ function Screens.Journal(hud)
             {id="journal-theme-"..theme.id,width="100%",height=182+T.ButtonHeight(),padding=12,gap=7})
     end
     body[#body+1]=T.Label("打法明细从支持记录的版本开始累计。旧版总战绩继续保留。",12,C.muted)
-    return body,{T.Button("返回开局选择",function() if g.state=="journal" then g.state="title" end end,260,"journal-back","primary")}
+    local footer={T.Button("返回开局选择",function() if g.state=="journal" then g.state="title" end end,260,"journal-back","primary")}
+    if Achievements.CanShowNative() then
+        footer[#footer+1]=T.Button("TapTap 成就",function() Achievements.ShowNative() end,210,"show-native-achievements")
+    end
+    return body,footer
+end
+
+---@param hud table
+function Screens.Daily(hud)
+    local g=hud.game
+    local cfg=DailyTrial.Config()
+    local best=g.save.journal.dailyBest and g.save.journal.dailyBest[cfg.dateKey] or 0
+    local body={
+        T.Panel({
+            T.Label(cfg.title,18,C.gold),
+            T.Label("固定种子："..cfg.seed.." · 今日场景："..Dungeon.Arenas[cfg.arena].name
+                .."\n初始武器："..Dungeon.Weapons[cfg.starter].name.." · 规则："..Dungeon.Contracts[cfg.contract].name,13,C.paper),
+            T.Label("个人今日最高分："..(best>0 and tostring(best) or "暂无记录"),13,C.jade,nil,"daily-personal-best"),
+            T.Label(g.dailyBoardStatus or "正在准备今日榜单…",12,C.muted,nil,"daily-board-status"),
+        },{id="daily-summary",width="100%",padding=12,gap=8,borderColor=C.gold}),
+        section("01","今日排行榜（前 20 名）"),
+    }
+    local board=g.dailyBoard or {}
+    if #board==0 then
+        body[#body+1]=T.Panel({
+            T.Label("尚无排行榜数据，完成一局今日试炼即可争抢榜首。",12,C.muted)
+        },{width="100%",padding=12})
+    else
+        for _,row in ipairs(board) do
+            body[#body+1]=T.Panel({
+                T.Row({
+                    T.Label("#"..row.rank.."  "..row.nickname..(row.isMe and "（我）" or ""),13,row.isMe and C.gold or C.paper),
+                    T.Label(tostring(row.score).." 分",13,C.jade),
+                },{width="100%",justifyContent="space-between"}),
+            },{padding=8})
+        end
+    end
+    return body,{
+        T.Button("返回契约选择",function() g.dailyMode=false g.state="title" end,210,"daily-back"),
+        T.Button("进入今日试炼",function()
+            DailyTrial.Prepare(g,cfg.dateKey)
+            g:Start()
+        end,260,"daily-start","primary"),
+    }
+end
+
+---@param hud table
+function Screens.Revive(hud)
+    local g=hud.game
+    local ad=RewardAds.ReviveView(g)
+    local source=g.pendingDefeatSource or "unknown"
+    local body={
+        T.Panel({
+            T.Label("濒死瞬间 · 剩余 "..math.ceil(g.reviveCountdown or 0).." 秒",18,C.gold,nil,"revive-countdown"),
+            T.Label("当前第 "..g.wave.." / 8 波 · 本局还可自愿复活 1 次",13,C.paper),
+            T.Label("完整观看激励视频后，立即恢复 60% 生命并震退周围敌人，继续当前波次。",12,C.muted),
+            T.Label(ad.hint,12,C.gold,nil,"revive-hint"),
+        },{id="revive-panel",width="100%",padding=14,gap=9,borderColor=C.gold}),
+    }
+    if source~="unknown" then
+        body[#body+1]=T.Label("致命来源："..source,11,C.muted)
+    end
+    local watch=T.Button(ad.text,function()
+        local _,msg=g:RequestReviveAd()
+        if msg and msg~="" then feedback(hud,msg) end
+    end,260,"revive-watch","primary")
+    watch:SetDisabled(ad.disabled)
+    return body,{
+        T.Button("直接结算",function() g:DeclineRevive() end,210,"revive-decline"),
+        watch,
+    }
 end
 
 ---@param hud table
@@ -264,21 +374,38 @@ function Screens.Shop(hud)
     end
     local progressPanel=not quickRecipe and T.Panel({T.Label(starterProgress,12,C.muted)},
         {id="recipe-progress",width="100%",padding=8})
-    if #g.recipeUnlocks==0 and g:RecipeStatus(1).tier>0 then
-        local choices={}
-        for _,option in ipairs({{"cleave","回斩 · 清群"},{"breaker","重斩 · 单体"}}) do
-            local route=option[1]
-            local selected=g.swordRecipeRoute==route
-            local button=T.Button(option[2],function()
-                local _,message=g:SelectSwordRoute(route)
-                feedback(hud,message)
-            end,"48%","sword-route-"..route,selected and "primary" or nil)
-            button:SetDisabled(selected)
-            choices[#choices+1]=button
+    if #g.recipeUnlocks==0 then
+        local routeKind
+        if g:RecipeStatus(g.starter).tier>0 then
+            routeKind=g.starter
+        else
+            for k=1,3 do if g:RecipeStatus(k).tier>0 then routeKind=k break end end
         end
-        local host=quickRecipe or progressPanel
-        host:AddChild(T.Row(choices,{width="100%",justifyContent="space-between"}))
-        host:SetStyle({minHeight=T.ButtonHeight()*(quickRecipe and 2 or 1)+65,flexShrink=0})
+        if routeKind then
+            local routeOptions={
+                {{"cleave","回斩 · 清群"},{"breaker","重斩 · 单体"}},
+                {{"base","追魂 · 弹射"},{"sniper","狙猎 · 贯穿"}},
+                {{"base","蔓延 · 传火"},{"zone","阵地 · 灼烧"}},
+            }
+            local prefix=({"sword-route-","bow-route-","staff-route-"})[routeKind]
+            local currentRoute=routeKind==1 and g.swordRecipeRoute
+                or routeKind==2 and (g.bowRecipeRoute or "base")
+                or (g.staffRecipeRoute or "base")
+            local choices={}
+            for _,option in ipairs(routeOptions[routeKind]) do
+                local route=option[1]
+                local selected=currentRoute==route
+                local button=T.Button(option[2],function()
+                    local _,message=g:SelectWeaponRoute(routeKind,route)
+                    feedback(hud,message)
+                end,"48%",prefix..route,selected and "primary" or nil)
+                button:SetDisabled(selected)
+                choices[#choices+1]=button
+            end
+            local host=quickRecipe or progressPanel
+            host:AddChild(T.Row(choices,{width="100%",justifyContent="space-between"}))
+            host:SetStyle({minHeight=T.ButtonHeight()*(quickRecipe and 2 or 1)+65,flexShrink=0})
+        end
     end
     local replacingStarter=false
     for i,offer in ipairs(g.shop) do
@@ -371,14 +498,10 @@ function Screens.Shop(hud)
     end
     ---@type Widget[]
     local inventory={section("03","随身武装  "..#g.loadout.." / 6"),
-        T.Label("点按切换模式",11,C.muted),
         T.Button(g.autoFuse and "购入：合成优先" or "购入：扩充槽位",function()
             if g:ShopLocked() then return end
             g.autoFuse=not g.autoFuse g.shopRevision=g.shopRevision+1
-        end,"100%","fusion-mode"),
-        T.Label("同类武器：多目标优先分散\n只有一个可打目标时仍集火",11,C.muted),
-        T.Label("同类同阶合成：两把总基础输出 +10%\n弓合成同时提高射速\n保留共鸣，释放 1 槽；至少保留一把武器",11,C.muted),
-        T.Label("锻造券：拾取宝箱或完成裂隙封印\n宝箱不会在波末收取；撤离前记得拾取",11,C.muted)}
+        end,"100%","fusion-mode")}
     if g.forgeVouchers>0 then
         ---@type Widget[]
         local forge={T.Label("夺宝锻造券 ×"..g.forgeVouchers,14,C.gold),
@@ -413,9 +536,16 @@ function Screens.Shop(hud)
             T.Row({sell,merge},{justifyContent="space-between"})},{padding=9,gap=7})
     end
     local p=g.player
-    inventory[#inventory+1]=T.Label("每存10材料，利息+1，最多+8。\n波末按当时材料结算，收获另算。",11,C.muted)
     inventory[#inventory+1]=T.Label(string.format("攻击 %d  /  护甲 %d\n伤害 %+.0f%%  /  攻速 %+.0f%%\n收获 %d  /  暴击 %.0f%%",p.atk,p.def,(p.damage-1)*100,(p.haste-1)*100,p.harvest,p.crit*100),12,C.muted)
-    inventory[#inventory+1]=T.Label("共鸣：I=1 / II=2 / III=4 / IV=8\n每类最多计 6 点；合成保留共鸣\n剑 2/4/6 点：攻速 +20/35/50%\n弓 3 点：多穿透 1 敌\n杖每 2 点：灼烧 +4/秒",11,C.muted)
+    inventory[#inventory+1]=T.Button(hud.shopRulesExpanded and "收起共鸣与利息说明" or "查看共鸣与利息说明",function()
+        hud.shopRulesExpanded=not hud.shopRulesExpanded
+        hud.lastState=""
+    end,"100%","shop-rules-toggle")
+    if hud.shopRulesExpanded then
+        inventory[#inventory+1]=T.Label("同类武器多目标优先分散；合成后总基础输出 +10%，保留共鸣并释放 1 槽。",11,C.muted)
+        inventory[#inventory+1]=T.Label("锻造券：拾取宝箱或封印裂隙获得，宝箱波末消失。\n每存10材料，波末利息+1，最多+8。",11,C.muted)
+        inventory[#inventory+1]=T.Label("共鸣：I=1 / II=2 / III=4 / IV=8（每类上限6点）\n剑 2/4/6点攻速+20/35/50%；弓 3点穿透+1；杖每2点灼烧+4/秒",11,C.muted)
+    end
     -- This column is scrolled at its natural height. Shrinking nested text and
     -- fixed actions during a rebuild can destabilize native Yoga before render.
     for _,child in ipairs(inventory) do child:SetStyle({flexShrink=0}) end
@@ -458,7 +588,7 @@ function Screens.Pause(hud)
     local recipes=unlockedRecipes(g)
     local touch=T.TouchLayout()
     local controls=T.Label(touch
-        and "左下空白处拖动移动。\n武器自动攻击，靠近拾取材料。\n底部按钮施放技能、使用药水。\n击杀蓄能后点「引燃」清场。"
+        and "左半屏任意空白拖动移动。\n武器自动攻击，靠近拾取材料。\n底部 3 键：翻滚 / 引燃 / 药水。\n引燃狂热期间自动释放穿透剑气。"
         or "WASD / 方向键：移动    空格：翻滚\nJ：旋风    K：剑气    F：药水\nE：击杀蓄能后引燃，留给密集敌群\n1 / 2 / 3 / 4：商店购买    Enter：开始下一波",
         14,C.muted,nil,"pause-controls")
     local rules=touch
@@ -548,8 +678,27 @@ function Screens.Result(hud)
     if g.theme>1 then
         local theme=Dungeon.Themes[g.theme]
         body[#body+1]=T.Panel({T.Label(theme.name..(g.state=="win" and " · 主题通关" or " · 本局未通关"),14,C.gold),
-            T.Label("累计通关 "..g.save.journal.themes[theme.id].." 次 · 余烬编队入场 "..g.themeFormationCount.." 次",12,C.muted)},
+            T.Label("累计通关 "..g.save.journal.themes[theme.id].." 次 · "..(theme.formationName or "余烬编队").."入场 "..g.themeFormationCount.." 次",12,C.muted)},
             {id="theme-result",width="100%",padding=12,gap=6})
+    end
+    if g.dailyMode and g.dailyConfig then
+        body[#body+1]=T.Panel({
+            T.Label(g.dailyConfig.title..(g.dailyNewBest and " · 今日新纪录" or ""),14,C.gold),
+            T.Label("本局试炼积分："..tostring(g.dailyScore or 0).." 分",13,C.jade,nil,"daily-result-score"),
+        },{id="daily-result",width="100%",padding=12,gap=6,borderColor=C.gold})
+    end
+    if g.state=="win" or g.dailyMode or #g.recipeUnlocks>0 then
+        local modeLabel=g.dailyMode and g.dailyConfig and g.dailyConfig.title
+            or g.theme>1 and Dungeon.Themes[g.theme].name
+            or "标准生存"
+        local coreSummary=#recipes>0 and table.concat(recipes," / ") or Dungeon.Weapons[g.starter].name
+        local scoreSuffix=g.dailyMode and (" · 试炼积分 "..tostring(g.dailyScore or 0)) or ""
+        body[#body+1]=T.Panel({
+            T.Label("暗影战报卡 · "..modeLabel,14,C.gold,nil,"share-card-title"),
+            T.Label(Builds.Roles[g.role].name.." · "..coreSummary.." · "..Dungeon.Arenas[g.arena].name,12,C.paper,nil,"share-card-build"),
+            T.Label(string.format("第 %d / 8 波 · 击杀 %d · 用时 %ds%s",g.wave,g.kills,math.floor(g.runTime),scoreSuffix),12,C.jade,nil,"share-card-stats"),
+            T.Label("精准闪避 "..tostring(g.perfectDodges or 0).." · 狂热 "..tostring(g.burstCount or 0).." · 截屏即可晒单到 TapTap 社区",11,C.muted,nil,"share-card-hint"),
+        },{id="share-card",width="100%",padding=12,gap=6,borderColor=C.gold})
     end
     if g.state=="dead" and g.wave==1 and g.save.bestWave<2 then
         local move=T.TouchLayout() and "左下拖动移动，怪物靠近时点翻滚。" or "方向键移动，怪物靠近时按空格翻滚。"
@@ -606,6 +755,7 @@ function Screens.Result(hud)
             local buildName=route=="breaker" and "重斩路线" or route=="cleave" and "回斩路线" or Dungeon.Weapons[nextKind].name
             local action=T.Button("均衡者 · "..buildName.."开局",function()
                 if g.state~="win" then return end
+                Analytics.Track(g,"run_restart",{prev_result=g.state,prev_wave=g.wave,used_recommend=true})
                 g.state="title"
                 g.role=1
                 if route then g.swordRecipeRoute=route end
@@ -619,9 +769,38 @@ function Screens.Result(hud)
         end
         table.insert(body,1,goalPanel)
     end
+    if (#g.recipeUnlocks>0 or g.state=="win") and (g.save.journal.feedbackPrompted or 0)<2 then
+        if hud.feedbackSubmittedThisResult then
+            body[#body+1]=T.Panel({T.Label("感谢反馈！欢迎在 TapTap 评价区分享你的构筑体验。",12,C.jade,nil,"quick-feedback-done")},
+                {id="quick-feedback-panel",width="100%",padding=10,borderColor=C.jade})
+        else
+            local options={
+                {"smooth","手感顺滑","feedback-smooth"},
+                {"ui_crowded","界面略挤","feedback-ui"},
+                {"too_hard","节奏偏难","feedback-hard"},
+            }
+            local buttons={}
+            for _,opt in ipairs(options) do
+                local topic,label,id=opt[1],opt[2],opt[3]
+                buttons[#buttons+1]=T.Button(label,function()
+                    if g:SubmitQuickFeedback(topic) then
+                        hud.feedbackSubmittedThisResult=true
+                        hud.lastState=""
+                    end
+                end,"31%",id)
+            end
+            body[#body+1]=T.Panel({
+                T.Label("觉得这一局怎么样？（轻量反馈，欢迎去 TapTap 留评）",12,C.paper),
+                T.Row(buttons,{width="100%",justifyContent="space-between",gap=6}),
+            },{id="quick-feedback-panel",width="100%",padding=10,gap=8,borderColor=C.line})
+        end
+    end
     return body,
         {T.Button("返回契约选择",function() g.state="title" end,210,"back-title"),
-        T.Button("再来一局  [R]",function() g:Start() end,260,"restart","primary")}
+        T.Button("再来一局  [R]",function()
+            Analytics.Track(g,"run_restart",{prev_result=g.state,prev_wave=g.wave,used_recommend=false})
+            g:Start()
+        end,260,"restart","primary")}
 end
 
 return Screens

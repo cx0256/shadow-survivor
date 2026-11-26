@@ -18,6 +18,7 @@ end
 function HUD:Init(game)
     self.game=game self.lastState="" self.lastChoice="" self.message=""
     self.modalPage="" self.menuScroll=nil
+    self.shopRulesExpanded=false self.feedbackSubmittedThisResult=false
     self.compact=T.TouchLayout() or UI.GetWidth()<600 or graphics:GetWidth()<graphics:GetHeight()
     self.cssScale=T.CssScale()
     local small=self.compact
@@ -50,7 +51,10 @@ function HUD:Init(game)
     self.hint=T.Label("",11,C.muted)
     self.skillButtons={} self.slots={}
     local controls={}
-    for _,entry in ipairs({{"dash","空格 翻滚"},{"whirl","J 旋风"},{"blade","K 剑气"},{"burst","E 引燃"},{"potion","F 药水"}}) do
+    local skillEntries=small
+        and {{"dash","翻滚"},{"burst","引燃"},{"potion","药水"}}
+        or {{"dash","空格 翻滚"},{"whirl","J 旋风"},{"blade","K 剑气"},{"burst","E 引燃"},{"potion","F 药水"}}
+    for _,entry in ipairs(skillEntries) do
         local skill=entry[1]
         local b=T.Button(entry[2],function() game:Cast(skill) end,small and 62 or 82,"skill-"..skill)
         if small then b:SetStyle({width=0,flexBasis=0,flexGrow=1,minWidth=0,paddingHorizontal=T.TouchUnits(2)}) end
@@ -185,6 +189,12 @@ function HUD:BuildModal()
     elseif g.state=="journal" then
         body,footer=Screens.Journal(self)
         title="打法记录" kicker="FIELD NOTES" subtitle="记录打法，寻找下一局目标"
+    elseif g.state=="daily" then
+        body,footer=Screens.Daily(self)
+        title="每日试炼" kicker="DAILY TRIAL" subtitle="全服同种子竞争今日高分"
+    elseif g.state=="revive" then
+        body,footer=Screens.Revive(self)
+        title="契约危局" kicker="SECOND CHANCE" subtitle="观看激励视频可原地恢复 60% 生命继续"
     elseif g.state=="shop" then
         body,footer=Screens.Shop(self)
         local r=g.lastWave
@@ -245,7 +255,7 @@ function HUD:BuildModal()
     self.frame=T.Panel(children,{id="menu-frame",width=math.min(1120,UI.GetWidth()-32),height=menuHeight,
         maxWidth="100%",maxHeight="100%",padding=shortLandscape and 8 or UI.GetWidth()<600 and 12 or 20,
         gap=shortLandscape and 6 or 10,borderColor=C.gold,backgroundColor=C.panel})
-    if g.state=="shop" and g:ShopLocked() then
+    if (g.state=="shop" or g.state=="revive") and g:ShopLocked() then
         local function disableActions(widget)
             if type(widget.props.onClick)=="function" then widget:SetDisabled(true) end
             for _,child in ipairs(widget:GetChildren()) do disableActions(child) end
@@ -282,12 +292,12 @@ function HUD:BuyShop(index)
 end
 
 -- Input positions are framebuffer pixels; hit-test rectangles use UI units.
--- Leave the lower-left letterbox usable in portrait and exclude HUD controls.
+-- Allow dragging anywhere on the left half outside top/bottom HUD controls.
 function HUD:CanStartMovement(x,y)
     local ux=x/graphics:GetWidth()*UI.GetWidth()
     local uy=y/graphics:GetHeight()*UI.GetHeight()
     if self.game.state~="playing" or ux<0 or ux>UI.GetWidth()*0.48
-        or uy<UI.GetHeight()*0.5 or uy>UI.GetHeight() then return false end
+        or uy<0 or uy>UI.GetHeight() then return false end
     for _,widget in ipairs({self.top,self.bottom}) do
         local r=widget:GetAbsoluteLayoutForHitTest()
         if ux>=r.x and ux<=r.x+r.w and uy>=r.y and uy<=r.y+r.h then return false end
@@ -311,8 +321,12 @@ function HUD:Update()
     if compact~=self.compact or math.abs(T.CssScale()-self.cssScale)>0.001
         or self.portrait~=(graphics:GetWidth()<graphics:GetHeight()) then self:Init(g) return end
     local key=g.state
-    if g.state~="playing" then
+    if g.state=="playing" then
+        self.feedbackSubmittedThisResult=false
+    else
         key=table.concat({g.state,g.gold,g.shopRevision,g.starter,g.role,g.arena,g.contract,g.theme,g.forgeVouchers,g.recipeRevision or 0,g.journalRevision,
+            self.shopRulesExpanded and 1 or 0,self.feedbackSubmittedThisResult and 1 or 0,
+            g.state=="revive" and math.ceil(g.reviveCountdown or 0) or 0,g.dailyBoardRevision or 0,
             UI.GetWidth(),UI.GetHeight(),g.soundMuted and 1 or 0},":")
     end
     if self.lastChoice~=key or self.lastState~=g.state then
@@ -381,7 +395,9 @@ function HUD:Update()
     local recipes={}
     local slashProgress=g.weaponEvolutionProgress and g.weaponEvolutionProgress[1] or 0
     local swordLabel=g.swordRecipeRoute=="breaker" and "重斩" or "回斩"..math.floor(slashProgress).."/3"
-    for kind,name in ipairs({swordLabel,"追魂","蔓延"}) do
+    local bowLabel=g.bowRecipeRoute=="sniper" and "狙猎" or "追魂"
+    local staffLabel=g.staffRecipeRoute=="zone" and "阵地" or "蔓延"
+    for kind,name in ipairs({swordLabel,bowLabel,staffLabel}) do
         if g.weaponEvolutions[kind] and g:RecipeStatus(kind).tier>0 then recipes[#recipes+1]=name end
     end
     self.weaponLabel:SetText(#recipes>0 and table.concat(recipes," / ") or (#g.loadout.." / 6"))
@@ -394,8 +410,14 @@ function HUD:Update()
         if slot.box.props.borderColor~=border then slot.box:SetBorderColor(border) end
     end
     self.skillButtons.dash:SetText(p.dashCd>0 and string.format("翻滚 %.1f",p.dashCd) or (compact and "翻滚" or "空格 翻滚"))
-    self.skillButtons.whirl:SetText(p.whirlCd>0 and string.format("旋风 %.1f",p.whirlCd) or (compact and "旋风" or "J 旋风"))
-    self.skillButtons.blade:SetText(p.bladeCd>0 and string.format("剑气 %.1f",p.bladeCd) or (compact and "剑气" or "K 剑气"))
+    if self.skillButtons.whirl then
+        self.skillButtons.whirl:SetText(p.whirlCd>0 and string.format("旋风 %.1f",p.whirlCd) or (compact and "旋风" or "J 旋风"))
+        self.skillButtons.whirl:SetDisabled(p.whirlCd>0)
+    end
+    if self.skillButtons.blade then
+        self.skillButtons.blade:SetText(p.bladeCd>0 and string.format("剑气 %.1f",p.bladeCd) or (compact and "剑气" or "K 剑气"))
+        self.skillButtons.blade:SetDisabled(p.bladeCd>0)
+    end
     self.skillButtons.burst:SetText(g.overdriveTime>0 and string.format("狂热 %.1f",g.overdriveTime)
         or g.burstRecovery>0 and string.format("引燃 %.1f",g.burstRecovery)
         or burstReady and (compact and "引燃！" or "E 引燃！") or ("引燃 "..g.frenzyCharge.."/8"))
@@ -403,8 +425,8 @@ function HUD:Update()
     if self.skillButtons.burst.props.borderColor~=burstBorder then self.skillButtons.burst:SetBorderColor(burstBorder) end
     local noPotion=g:RiskBlocksPotion()
     self.skillButtons.potion:SetText(noPotion and "本波禁药" or ((compact and "药水 " or "F 药水 ×")..p.potions))
-    self.skillButtons.dash:SetDisabled(p.dashCd>0) self.skillButtons.whirl:SetDisabled(p.whirlCd>0)
-    self.skillButtons.blade:SetDisabled(p.bladeCd>0) self.skillButtons.potion:SetDisabled(noPotion or p.potions<=0 or p.hp>=p.maxHp)
+    self.skillButtons.dash:SetDisabled(p.dashCd>0)
+    self.skillButtons.potion:SetDisabled(noPotion or p.potions<=0 or p.hp>=p.maxHp)
     self.skillButtons.burst:SetDisabled(not burstReady)
 end
 

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from growth_observer import Reader, analyze, count, daily_counts, retention, review_evidence, version_evidence
+from growth_observer import Reader, analyze, compare_periods, count, daily_counts, retention, review_evidence, version_evidence
 
 
 START, END, TODAY = date(2026, 10, 27), date(2026, 11, 2), date(2026, 11, 3)
@@ -156,13 +156,34 @@ class MetricSemantics(unittest.TestCase):
         self.assertEqual(versions['status'], 'partial')
         self.assertIsNone(versions['latest_online'])
 
+    def test_compare_periods_and_extended_topics(self):
+        prev = {'period': {'start': '2026-10-20', 'end': '2026-10-26'},
+                'new_devices': {'known_sum': 10}, 'store_pv': 100,
+                'store_position': {'impressions': 1000, 'clicks': 50}}
+        cur = {'period': {'start': '2026-10-27', 'end': '2026-11-02'},
+               'new_devices': {'known_sum': 15}, 'store_pv': 140,
+               'store_position': {'impressions': 2000, 'clicks': 120}}
+        wow = compare_periods(cur, prev)
+        self.assertEqual(wow['new_devices']['delta'], 5)
+        self.assertEqual(wow['store_pv']['delta'], 40)
+        self.assertEqual(wow['ctr_pct']['previous'], 5.0)
+        self.assertEqual(wow['ctr_pct']['current'], 6.0)
+        self.assertEqual(wow['ctr_pct']['delta_pp'], 1.0)
+        zero_imp = compare_periods({'store_position': {'impressions': 0, 'clicks': 0}}, prev)
+        self.assertIsNone(zero_imp['ctr_pct']['current'])
+        self.assertIsNone(zero_imp['ctr_pct']['delta_pp'])
+        row = {'review_id': 9, 'score': 4, 'contents': '武器进化构筑不错，就是看视频广告略卡', 'url': 'https://example.invalid/9'}
+        r = review_evidence([envelope({'list': [row]})], True)
+        self.assertEqual(len(r['topics']['build_depth']), 1)
+        self.assertEqual(len(r['topics']['ads']), 1)
+
 
 class ReadOnlyRecovery(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         root = Path(__file__).resolve().parents[1]
         cls.temp_root = (root/'.tmp/growth-observer-tests').resolve()
-        assert cls.temp_root.is_relative_to(root)
+        cls.temp_root.relative_to(root)
         cls.temp_root.mkdir(parents=True, exist_ok=True)
 
     def reader(self, directory):

@@ -30,6 +30,11 @@ end
 -- Floor objectives share their exact radius with simulation. Keep them below
 -- actors and hostile warnings so a reward never hides the next attack.
 local function drawTrial(vg,g)
+    for _,z in ipairs(g.emberZones or {}) do
+        local fade=math.max(0.25,math.min(1,z.life/3.5))
+        circle(vg,z.x,z.y,z.r,{238,118,52,math.floor(42*fade)})
+        ring(vg,z.x,z.y,z.r,{247,154,74,math.floor(170*fade)},2)
+    end
     local trial=g.trial
     if not trial then return end
     if trial.kind=="rift" and trial.state=="active" then
