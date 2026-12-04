@@ -24,6 +24,8 @@ local RewardAds=require "RewardAds"
 local Content=require "RunContent"
 ---@type AchievementsAPI
 local Achievements=require "Achievements"
+---@type SoulBlessingsAPI
+local Soul=require "SoulBlessings"
 function Trials.Init(g)
     g.trial={} g.trialWins=0 g.trialTimeSaved=0 g.trialExits=0 g.lastTrial=nil
     g.challengeAttempts=0 g.challengeWins=0 g.challengeGold=0
@@ -221,6 +223,7 @@ function Trials.SettleChallenge(g)
     g.challengeGold=g.challengeGold+challenge.reward
     g:AddGold(challenge.reward)
     g.waveIncome=g.waveIncome+challenge.reward
+    Soul.GainXp(g,20)
     g:RecordJournal("feat")
     g:Banner("护卫清除 · 额外 +"..challenge.reward.." 材料，仍可撤离")
     return challenge.reward
@@ -240,6 +243,7 @@ function Trials.Frame(g,dt)
             local reward=8+g.wave*2
             g:AddGold(reward) g.waveIncome=g.waveIncome+reward
             g.player.hp=math.min(g.player.maxHp,g.player.hp+12) g.frenzyCharge=8
+            Soul.GainXp(g,18)
             complete(g,t.x,t.y)
             g:Effect(t.x,t.y,160,"counter")
             for _,e in ipairs(g.enemies) do

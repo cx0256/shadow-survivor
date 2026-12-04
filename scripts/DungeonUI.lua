@@ -5,6 +5,8 @@ local Screens=require "DungeonScreens"
 local Trials=require "CombatTrials"
 ---@type SurvivorRulesAPI
 local Survival=require "Survival"
+---@type SeasonPassAPI
+local SeasonPass=require "SeasonPass"
 local HUD={}
 HUD.__index=HUD
 local C=T.C
@@ -327,6 +329,8 @@ function HUD:Update()
         key=table.concat({g.state,g.gold,g.shopRevision,g.starter,g.role,g.arena,g.contract,g.theme,g.forgeVouchers,g.recipeRevision or 0,g.journalRevision,
             self.shopRulesExpanded and 1 or 0,self.feedbackSubmittedThisResult and 1 or 0,
             g.state=="revive" and math.ceil(g.reviveCountdown or 0) or 0,g.dailyBoardRevision or 0,
+            g.seasonMode and 1 or 0,g.endlessMode and 1 or 0,
+            g.perkPoints or 0,g.level or 1,g.save.gold or 0,g.save.hp or 0,g.save.atk or 0,
             UI.GetWidth(),UI.GetHeight(),g.soundMuted and 1 or 0},":")
     end
     if self.lastChoice~=key or self.lastState~=g.state then
@@ -338,21 +342,27 @@ function HUD:Update()
     if self.hp:GetValue()~=healthRatio then self.hp:SetValue(healthRatio) end
     self.health:SetText("生命  "..math.ceil(p.hp).." / "..p.maxHp)
     self.health:SetFontColor(p.hp/p.maxHp<0.3 and C.red or C.paper)
-    self.stage:SetText(g.arena==2 and ("回廊  "..g.wave.." / 8    "..math.ceil(g.waveTime).."s")
-        or ("第 "..g.wave.." / 8 波    "..math.ceil(g.waveTime).."s"))
-    if g.contract>1 then
-        self.stage:SetText(Survival.Contracts[g.contract].short.."  "..g.wave.." / 8    "..math.ceil(g.waveTime).."s")
-    elseif g.theme>1 then
-        self.stage:SetText(Survival.Themes[g.theme].short.."  "..g.wave.." / 8    "..math.ceil(g.waveTime).."s")
+    if g.endlessMode or g.wave>8 then
+        self.stage:SetText("深渊  第 "..g.wave.." 波    "..math.ceil(g.waveTime).."s")
+    else
+        self.stage:SetText(g.arena==2 and ("回廊  "..g.wave.." / 8    "..math.ceil(g.waveTime).."s")
+            or ("第 "..g.wave.." / 8 波    "..math.ceil(g.waveTime).."s"))
+        if g.contract>1 then
+            self.stage:SetText(Survival.Contracts[g.contract].short.."  "..g.wave.." / 8    "..math.ceil(g.waveTime).."s")
+        elseif g.theme>1 then
+            self.stage:SetText(Survival.Themes[g.theme].short.."  "..g.wave.." / 8    "..math.ceil(g.waveTime).."s")
+        end
     end
     self.stage:SetFontColor(g.waveTime<10 and C.red or C.paper)
-    self.record:SetText("材料 "..g.gold.."   击杀 "..g.kills..(g.combo>=5 and ("   "..g.combo.."连杀") or ""))
-    local burstReady=g.frenzyCharge>=8 and g.burstRecovery<=0 and g.overdriveTime<=0
+    local perkTag=(g.perkPoints or 0)>0 and (" · 赐福×"..g.perkPoints) or ""
+    self.record:SetText("LV."..(g.level or 1)..perkTag.."   材料 "..g.gold.."   击杀 "..g.kills..(g.combo>=5 and ("   "..g.combo.."连") or ""))
+    local frenzyMax=SeasonPass.FrenzyMax(g)
+    local burstReady=g.frenzyCharge>=frenzyMax and g.burstRecovery<=0 and g.overdriveTime<=0
     local energy=g.overdriveTime>0 and string.format("◆ 狂热 %.1fs",g.overdriveTime)
-        or burstReady and "◆ E 引燃就绪" or ("引燃 "..g.frenzyCharge.." / 8")
+        or burstReady and "◆ E 引燃就绪" or ("引燃 "..g.frenzyCharge.." / "..frenzyMax)
     if self.portrait then
         energy=g.overdriveTime>0 and string.format("狂热 %.1fs",g.overdriveTime)
-            or burstReady and "引燃就绪" or ("引燃 "..g.frenzyCharge.."/8")
+            or burstReady and "引燃就绪" or ("引燃 "..g.frenzyCharge.."/"..frenzyMax)
     end
     for _,e in ipairs(g.enemies) do if e.bounty and not e.dead then
         energy=energy..(self.portrait and " · 追宝" or "  ·  夺宝 ")..math.ceil(e.escapeTime).."s" break
@@ -371,7 +381,9 @@ function HUD:Update()
                 elseif enemy.charge>0 then
                     objective="首领冲锋 · 避开直线路径" objectiveColor=C.red
                 elseif enemy.bossRecovery>0 then
-                    objective="反击窗口 · 首领暂时停下" objectiveColor=C.jade
+                    objective="反击窗口 · 破甲增伤×1.35" objectiveColor=C.jade
+                elseif enemy.bossEnraged then
+                    objective="首领二阶段 · 留意暗影星环" objectiveColor=C.gold
                 end
                 break
             end
@@ -420,7 +432,7 @@ function HUD:Update()
     end
     self.skillButtons.burst:SetText(g.overdriveTime>0 and string.format("狂热 %.1f",g.overdriveTime)
         or g.burstRecovery>0 and string.format("引燃 %.1f",g.burstRecovery)
-        or burstReady and (compact and "引燃！" or "E 引燃！") or ("引燃 "..g.frenzyCharge.."/8"))
+        or burstReady and (compact and "引燃！" or "E 引燃！") or ("引燃 "..g.frenzyCharge.."/"..frenzyMax))
     local burstBorder=burstReady and C.gold or C.line
     if self.skillButtons.burst.props.borderColor~=burstBorder then self.skillButtons.burst:SetBorderColor(burstBorder) end
     local noPotion=g:RiskBlocksPotion()

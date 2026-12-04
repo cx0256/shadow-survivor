@@ -46,6 +46,9 @@ write('boss_warn', .32, lambda t, r: (math.sin(2 * math.pi * 140 * t) * .6 + mat
 write('hurt', .18, lambda t, r: (math.sin(2 * math.pi * (150 - 300 * t) * t) * .65 + r.uniform(-1, 1) * .35) * math.exp(-t * 18))
 write('win', .45, lambda t, r: chime(t, (523.25, 659.25, 783.99, 1046.5), step=0.085, decay=7))
 write('lose', .42, lambda t, r: chime(t, (392.0, 349.2, 293.7, 220.0), step=0.09, decay=6.5))
+write('levelup', .34, lambda t, r: chime(t, (587.33, 739.99, 880.0, 1174.66), step=0.052, decay=10.5))
+write('lightning', .16, lambda t, r: (r.uniform(-1, 1) * .52 + math.sin(2 * math.pi * (1320 - 2400 * t) * t) * .42) * math.exp(-t * 24))
+write('execute', .20, lambda t, r: (math.sin(2 * math.pi * (320 - 520 * t) * t) * .68 + chime(t, (987.77, 1318.5), step=0.025, decay=18) * .45) * math.exp(-t * 14))
 write(
     'bgm_loop',
     4.0,
@@ -56,4 +59,4 @@ write(
     ),
     edge_fade=False,
 )
-print('Generated 15 PCM combat/UI/BGM audio effects')
+print('Generated 18 PCM combat/UI/BGM audio effects')

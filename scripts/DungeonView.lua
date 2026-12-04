@@ -6,6 +6,8 @@
 local Sprites=require "Sprites"
 ---@type ArenaCameraAPI
 local Camera=require "ArenaCamera"
+---@type SoulBlessingsAPI
+local Soul=require "SoulBlessings"
 local View={}
 local function color(c,alpha) return nvgRGBA(c[1],c[2],c[3],alpha or c[4] or 255) end
 local function rect(vg,x,y,w,h,c)
@@ -165,8 +167,16 @@ function View.Room(vg,g)
     ring(vg,480,148,26,{64,51,42},2)
     if g.state=="playing" and g.waveTime<10 then
         ring(vg,480,148,20+math.sin(g.time*6)*3,{181,88,61,120},2)
+        if (g.wave or 1)>=5 then
+            rect(vg,48,96,864,4,{218,78,64,95})
+            rect(vg,48,524,864,4,{218,78,64,95})
+        end
     end
-
+    if (g.state=="playing" or g.state=="paused") and (g.xpNeed or 0)>0 then
+        local ratio=math.max(0,math.min(1,(g.xp or 0)/math.max(1,g.xpNeed)))
+        rect(vg,48,91,864,4,{24,20,18,210})
+        if ratio>0 then rect(vg,48,91,864*ratio,4,{238,196,98,225}) end
+    end
 end
 
 local enemyLooks={
@@ -221,9 +231,26 @@ local function drawEnemy(vg,e,g)
     sprite(vg,name,0,0,size,e.hit>0,flip)
     nvgRestore(vg)
     if e.elite then
-        -- The gold chevron sits above the health bar, clear of the silhouette.
-        line(vg,e.x-8,headY-12-lift,e.x,headY-17-lift,{238,189,80},2)
-        line(vg,e.x,headY-17-lift,e.x+8,headY-12-lift,{238,189,80},2)
+        local affixColor=e.affix=="swift" and {118,228,248} or e.affix=="molten" and {252,132,68}
+            or e.affix=="warded" and {138,196,255} or {238,189,80}
+        if e.affix=="molten" then
+            ring(vg,e.x,e.y,e.r+5+math.sin(g.time*9)*1.5,{252,126,62,115},1.8)
+        elseif e.affix=="swift" then
+            ring(vg,e.x,e.y,e.r+4,{118,228,248,110},1.5)
+        elseif e.affix=="warded" and (e.shield or 0)>0 then
+            ring(vg,e.x,e.y-6,e.r+6,{138,205,255,175},2.2)
+        end
+        line(vg,e.x-8,headY-12-lift,e.x,headY-17-lift,affixColor,2)
+        line(vg,e.x,headY-17-lift,e.x+8,headY-12-lift,affixColor,2)
+        if e.affixName then
+            text(vg,e.x,headY-24-lift,e.affixName,11,affixColor)
+        end
+    end
+    if (e.chillTime or 0)>0 then
+        ring(vg,e.x,e.y,e.r+3,{132,216,246,165},2)
+    end
+    if e.kind=="boss" and e.bossEnraged then
+        ring(vg,e.x,e.y,e.r+7+math.sin(g.time*10)*2,{232,88,198,155},2.2)
     end
     if e.bounty then
         ring(vg,e.x,e.y,e.r+3,{255,210,90,180},2)
@@ -238,10 +265,14 @@ local function drawEnemy(vg,e,g)
         ring(vg,e.x,e.y,e.r+5,{150,226,198,190},2)
         text(vg,e.x,headY-27-lift,"反击窗口",13,{174,240,211})
     end
-    if e.hp<e.maxHp then
-        local w=e.kind=="boss" and 72 or 34
+    if e.hp<e.maxHp or (e.shield or 0)>0 then
+        local w=e.kind=="boss" and 76 or 36
         rect(vg,e.x-w/2,headY-9-lift,w,4,{31,14,14})
-        rect(vg,e.x-w/2,headY-9-lift,w*math.max(0,e.hp/e.maxHp),3,e.elite and {218,171,71} or {174,65,56})
+        rect(vg,e.x-w/2,headY-9-lift,w*math.max(0,e.hp/e.maxHp),3,
+            e.bossEnraged and {224,84,186} or e.elite and {218,171,71} or {174,65,56})
+        if (e.shield or 0)>0 and (e.maxShield or 0)>0 then
+            rect(vg,e.x-w/2,headY-14-lift,w*math.max(0,e.shield/e.maxShield),2.5,{132,214,255})
+        end
     end
     if e.windup>0 then
         local reach=e.kind=="hunter" and 235.2 or 231
@@ -301,7 +332,15 @@ local function drawPlayer(vg,g)
         if w.tier>1 then circle(vg,18,-8,2+w.tier,{223,190,126,160}) end
         nvgRestore(vg)
     end
-
+    for _,b in ipairs(Soul.BladePositions(g)) do
+        nvgSave(vg)
+        nvgTranslate(vg,b.x,b.y)
+        nvgRotate(vg,b.angle)
+        circle(vg,0,0,10,{118,236,196,42})
+        rect(vg,-11,-2.5,22,5,{138,245,212,230})
+        rect(vg,-8,-1,16,2,{238,255,246,245})
+        nvgRestore(vg)
+    end
 end
 
 local function drawSwordSweep(vg,g,s)
@@ -370,6 +409,15 @@ function View.Draw(vg,g,bounds)
         end
         nvgRestore(vg)
     end
+    for _,c in ipairs(g.clones or {}) do
+        local fade=math.max(0.2,math.min(1,c.life/math.max(0.1,c.maxLife or 3)))
+        circle(vg,c.x,c.y-6,c.r,{168,128,236,math.floor(20*fade)})
+        ring(vg,c.x,c.y-6,24+math.sin(g.time*9)*3,{196,158,252,math.floor(175*fade)},2)
+        nvgSave(vg)
+        nvgGlobalAlpha(vg,0.55*fade)
+        sprite(vg,"HERO",c.x,c.y+6,2.8,false,false)
+        nvgRestore(vg)
+    end
     for _,s in ipairs(g.melee) do drawSwordSweep(vg,g,s) end
     local entities={}
     for _,e in ipairs(g.enemies) do if not e.dead then entities[#entities+1]={y=e.y,enemy=e} end end
@@ -410,6 +458,14 @@ function View.Draw(vg,g,bounds)
             ring(vg,e.x,e.y-10,e.r*(1-k*0.35),{c[1],c[2],c[3],math.floor(k*210)},5*k+1)
         end
     end
+    for _,bolt in ipairs(g.lightnings or {}) do
+        local alpha=math.floor(245*math.max(0,math.min(1,bolt.life/math.max(0.05,bolt.maxLife or 0.2))))
+        local mx,my=(bolt.x1+bolt.x2)*0.5+math.sin(g.time*60+bolt.x1)*9,(bolt.y1+bolt.y2)*0.5-7
+        line(vg,bolt.x1,bolt.y1,mx,my,{122,212,255,alpha},4)
+        line(vg,mx,my,bolt.x2,bolt.y2,{122,212,255,alpha},4)
+        line(vg,bolt.x1,bolt.y1,mx,my,{238,250,255,alpha},1.6)
+        line(vg,mx,my,bolt.x2,bolt.y2,{238,250,255,alpha},1.6)
+    end
     for _,p in ipairs(g.particles) do
         local k=p.life/p.maxLife
         line(vg,p.x,p.y,p.x-p.vx*0.025,p.y-p.vy*0.025,
@@ -442,6 +498,17 @@ function View.Draw(vg,g,bounds)
         nvgFontFace(vg,"dungeon") nvgFontSize(vg,12) nvgTextAlign(vg,NVG_ALIGN_CENTER+NVG_ALIGN_TOP)
         nvgFillColor(vg,nvgRGBA(230,202,144,255))
         nvgTextBox(vg,layout.x+8,layout.noticeY+(layout.landscape and 3 or 8),layout.vw-16,g.banner)
+    end
+    if bounded and not g.touchActive and g.state=="playing" and g.wave==1 and g.runTime<8
+        and not (g._analyticsOnce and g._analyticsOnce.first_move) then
+        local gx=layout.x+math.min(110,layout.vw*0.24)
+        local gy=layout.y+layout.vh*0.66
+        local ox=math.cos(g.time*3.2)*14
+        local oy=math.sin(g.time*3.2)*9
+        circle(vg,gx,gy,36,{165,194,215,18})
+        ring(vg,gx,gy,36+math.sin(g.time*4)*2,{223,190,126,110},1.8)
+        circle(vg,gx+ox,gy+oy,13,{223,190,126,155})
+        text(vg,gx,gy+50,"按住左半屏拖动",11,{230,202,144,210})
     end
     if g.touchActive and g.state=="playing" then
         local x,y=g.stickScreenX,g.stickScreenY

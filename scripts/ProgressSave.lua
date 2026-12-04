@@ -16,6 +16,8 @@ local Content=require "RunContent"
 ---@field lastFeedback string
 ---@field achievements table<string, boolean>
 ---@field dailyBest table<string, number>
+---@field bestEndlessWave number
+---@field seasonPoints table<string, number>
 
 -- Stable save keys, independent of translated recipe/role names.
 ProgressSave.CoreKeys={"sword_cleave","sword_breaker","bow_base","staff_base","bow_sniper","staff_zone"}
@@ -40,7 +42,7 @@ function ProgressSave.NormalizeJournal(value)
     value=object(value)
     local cores,roles,arenas,feats=object(value.cores),object(value.roles),object(value.arenas),object(value.feats)
     ---@type JournalProgress
-    local journal={version=1,cores={},roles={},arenas={},feats={},contracts={},themes={},achievements={},dailyBest={}}
+    local journal={version=1,cores={},roles={},arenas={},feats={},contracts={},themes={},achievements={},dailyBest={},seasonPoints={},upgrades={hp=0,atk=0,speed=0,greed=0}}
     for _,id in ipairs(ProgressSave.CoreKeys) do
         local entry=object(cores[id])
         local clears=count(entry.clears)
@@ -70,6 +72,19 @@ function ProgressSave.NormalizeJournal(value)
     journal.feats.guard=feats.guard==true
     journal.feedbackPrompted=math.min(2,count(value.feedbackPrompted))
     journal.lastFeedback=type(value.lastFeedback)=="string" and #value.lastFeedback<=32 and value.lastFeedback or ""
+    journal.bestEndlessWave=math.min(999,count(value.bestEndlessWave))
+    local seasonPoints=object(value.seasonPoints)
+    for k,v in pairs(seasonPoints) do
+        if type(k)=="string" and k:match("^S%d+$") and #k<=8 then
+            local pts= type(v)=="number" and v==v and v>0 and math.min(10000000,math.floor(v)) or 0
+            if pts>0 then journal.seasonPoints[k]=pts end
+        end
+    end
+    local upgrades=object(value.upgrades)
+    journal.upgrades.hp=math.min(5,count(upgrades.hp))
+    journal.upgrades.atk=math.min(5,count(upgrades.atk))
+    journal.upgrades.speed=math.min(5,count(upgrades.speed))
+    journal.upgrades.greed=math.min(5,count(upgrades.greed))
     return journal
 end
 
@@ -80,7 +95,7 @@ end
 ---@return table<string, boolean>
 function ProgressSave.Unlocks(save,unlockAll)
     if unlockAll==true then
-        return {roles=true,journal=true,arenasAndThemes=true,contracts=true}
+        return {roles=true,sanctuary=true,daily=true,season=true,journal=true,arenasAndThemes=true,contracts=true}
     end
     save=object(save)
     local journal=ProgressSave.NormalizeJournal(save.journal)
@@ -91,8 +106,12 @@ function ProgressSave.Unlocks(save,unlockAll)
     local runs=count(save.runs)
     local clears=count(save.clears)
     local bestWave=count(save.bestWave)
+    local gold=count(save.gold)
     return {
         roles=runs>=1,
+        sanctuary=runs>=1 or bestWave>=2 or clears>=1 or gold>=25,
+        daily=runs>=1 or bestWave>=2 or clears>=1,
+        season=clears>=1 or runs>=2 or bestWave>=5,
         journal=bestWave>=4 or anyCore or clears>=1,
         arenasAndThemes=clears>=1 or runs>=3,
         contracts=clears>=1,
@@ -129,15 +148,21 @@ function ProgressSave.BranchGoals(journal)
     return goals
 end
 
-local function activeCore(g)
-    local core=g.recipeUnlocks[1]
-    if not core or not g.weaponEvolutions[core.kind] then return nil end
-    local status=g:RecipeStatus(core.kind,core.route)
-    if not status.unlocked or status.tier<=0 then return nil end
-    if core.kind==1 then return status.route=="breaker" and "sword_breaker" or "sword_cleave" end
-    if core.kind==2 then return status.route=="sniper" and "bow_sniper" or "bow_base" end
-    if core.kind==3 then return status.route=="zone" and "staff_zone" or "staff_base" end
-    return nil
+local function activeCores(g)
+    local out={}
+    for _,core in ipairs(g.recipeUnlocks or {}) do
+        if core and g.weaponEvolutions[core.kind] then
+            local status=g:RecipeStatus(core.kind,core.route)
+            if status.unlocked and status.tier>0 then
+                local key=core.kind==1 and (status.route=="breaker" and "sword_breaker" or "sword_cleave")
+                    or core.kind==2 and (status.route=="sniper" and "bow_sniper" or "bow_base")
+                    or core.kind==3 and (status.route=="zone" and "staff_zone" or "staff_base")
+                    or nil
+                if key then out[#out+1]=key end
+            end
+        end
+    end
+    return out
 end
 
 -- Record observed actions immediately, so a later retry does not discard them.
@@ -148,9 +173,13 @@ function ProgressSave.RecordJournal(g,event)
     local journal=g.save.journal
     local before=ProgressSave.Goals(journal)
     local changed=false
-    local id=activeCore(g)
-    if event=="core" and id and not journal.cores[id].formed then
-        journal.cores[id].formed=true changed=true
+    local ids=activeCores(g)
+    if event=="core" then
+        for _,id in ipairs(ids) do
+            if not journal.cores[id].formed then
+                journal.cores[id].formed=true changed=true
+            end
+        end
     end
     if (g.trialExits or 0)>=3 and not journal.feats.threeExits then
         journal.feats.threeExits=true changed=true
@@ -167,7 +196,7 @@ function ProgressSave.RecordJournal(g,event)
             if contract then journal.contracts[contract]=count(journal.contracts[contract]+1) end
             local theme=Content.Themes[g.theme]
             if theme and theme.arena==g.arena then journal.themes[theme.id]=count(journal.themes[theme.id]+1) end
-            if id then
+            for _,id in ipairs(ids) do
                 journal.cores[id].formed=true
                 journal.cores[id].clears=count(journal.cores[id].clears+1)
             end

@@ -27,6 +27,7 @@
 ---@field Arenas table[]
 ---@field Contracts table[]
 ---@field Themes table[]
+---@field ContinueEndless fun(g: table): boolean
 -- Short-run survivor rules. Combat stays in Dungeon; this module owns the
 -- wave/shop economy and the six independent weapon slots.
 local Survival={}
@@ -43,6 +44,10 @@ local Director=require "RunDirector"
 local Trials=require "CombatTrials"
 ---@type RunContentAPI
 local Content=require "RunContent"
+---@type SeasonPassAPI
+local SeasonPass=require "SeasonPass"
+---@type SoulBlessingsAPI
+local Soul=require "SoulBlessings"
 Survival.Durations=Content.Durations
 Survival.Contracts=Content.Contracts
 Survival.Arenas=Content.Arenas
@@ -82,6 +87,8 @@ function Survival.Init(g)
     g.contract=1 g.contractHunterReplacements=0 g.contractEliteSpawns=0
     g.role=1 g.autoFuse=true
     g.waveMax=8
+    g.endlessMode=false
+    g.settledKillsAt8=0
     g.waveTime=0
     g.waveDuration=0
     g.waveActive=false
@@ -113,6 +120,7 @@ function Survival.Init(g)
     g.player.dashHaste=0
     g.player.counterBonus=0
     g.player.overdriveBonus=0
+    Soul.Init(g)
     Analytics.Init(g)
 end
 
@@ -127,6 +135,7 @@ function Survival.Start(g)
     local contract=g.contract
     local theme=g.theme
     local dailyMode,dailyConfig=g.dailyMode,g.dailyConfig
+    local seasonMode,seasonConfig=g.seasonMode,g.seasonConfig
     local runId,analyticsLog=g.analyticsRunId,g.analyticsLog
     g:Init(saved)
     g.analyticsRunId=runId g.analyticsLog=analyticsLog
@@ -143,20 +152,26 @@ function Survival.Start(g)
     if Content.Themes[theme] and (theme==1 or Content.Themes[theme].arena==g.arena) then g.theme=theme end
     if dailyMode and dailyConfig then
         g.dailyMode=true g.dailyConfig=dailyConfig
+        g.seasonMode=false g.seasonConfig=nil
         math.randomseed(dailyConfig.seed)
     else
         g.dailyMode=false g.dailyConfig=nil
+        g.seasonMode=seasonMode==true
+        g.seasonConfig=g.seasonMode and (seasonConfig or SeasonPass.Current()) or nil
     end
+    local bonusGold=Soul.ApplySanctuary(g)
     local rule=Content.Contracts[g.contract]
     if rule.initialPotions then g.player.potions=rule.initialPotions end
     g.weapon=starter
     g.loadout={{kind=starter,tier=1,cd=0,angle=-math.pi/2}}
-    g.gold=0 g.player.hp=g.player.maxHp
+    local startGold=(SeasonPass.ActiveKey(g)=="golden_pact" and 10 or 0)+bonusGold
+    g.gold=startGold g.earnedGold=startGold g.player.hp=g.player.maxHp
+    if SeasonPass.ActiveKey(g)=="ember_storm" then g.player.burn=(g.player.burn or 0)+4 end
     -- Copy geometry per run: tests and future encounters cannot mutate the preset.
     for _,b in ipairs(Survival.Arenas[g.arena].pillars) do
         g.pillars[#g.pillars+1]={x=b.x,y=b.y,w=b.w,h=b.h}
     end
-    Analytics.Track(g,"run_start",{mode=g.dailyMode and "daily" or g.contract>1 and "contract" or g.theme>1 and "theme" or "standard",
+    Analytics.Track(g,"run_start",{mode=g.dailyMode and "daily" or g.seasonMode and "season" or g.contract>1 and "contract" or g.theme>1 and "theme" or "standard",
         weapon=g.starter,role=g.role,arena=g.arena})
     g:BeginWave()
 end
@@ -172,20 +187,23 @@ function Survival.BeginWave(g)
     if g.settled or g.waveActive then return false end
     if g.wave>0 and g.state~="shop" then return false end
     g.wave=g.wave+1
-    g.floor=math.ceil(g.wave/2) -- retained only as an enemy scaling tier
-    g.waveDuration=Survival.Durations[g.wave]
+    g.floor=math.min(5,math.ceil(g.wave/2)) -- retained only as an enemy scaling tier
+    g.waveDuration=Survival.Durations[g.wave] or 45
     g.waveTime=g.waveDuration
     g.waveActive=true
     g.state="playing"
     g.enemies={} g.shots={} g.hazards={} g.drops={} g.effects={} g.floats={}
-    g.melee={} g.particles={} g.emberZones={} g.combo=0 g.comboTime=0 g.shake=0 g.hitPulse=0
+    g.melee={} g.particles={} g.emberZones={} g.clones={} g.lightnings={} g.orbitHitCd={}
+    g.combo=0 g.comboTime=0 g.comboMilestone=0 g.comboBladeMilestone=0 g.streakSpeedTime=0 g.shake=0 g.hitPulse=0
     g.counterTime=0 g.counterRecovery=0 g.counterFlash=0
     g.player.dashTime=0 g.player.dashingThisFrame=false g.player.dashRewarded=false
     for _,w in ipairs(g.loadout) do w.swing=false end
     g.spawnTimer=0.4
-    g.spawnIndex=math.random(#SPAWN_DECKS[g.wave])-1
+    local waveDeck=SPAWN_DECKS[((g.wave-1)%#SPAWN_DECKS)+1]
+    g.spawnIndex=math.random(#waveDeck)-1
     g.spawnAngle=math.random()*math.pi*2
     g.waveKills=0 g.waveIncome=0
+    if SeasonPass.ActiveKey(g)=="ember_storm" then g:AddGold(4) end
     g.player.x=480 g.player.y=380 g.player.invuln=1
     g.player.hp=Survival.StartingHealth(g)
     for i,w in ipairs(g.loadout) do w.cd=(i-1)*0.08 end
@@ -195,7 +213,11 @@ function Survival.BeginWave(g)
         g:Float(g.player.x,g.player.y-28,core.name.." · 成型",{255,211,114})
         g.sfx[#g.sfx+1]={kind="evolve",x=g.player.x,haptic="medium"}
     end
-    g:Banner(Survival.Arenas[g.arena].name.." · 第 "..g.wave.." / 8 波 · 生存 "..g.waveDuration.." 秒")
+    if g.endlessMode or g.wave>8 then
+        g:Banner("暗影深渊 · 第 "..g.wave.." 波 · 无尽生存 "..g.waveDuration.." 秒")
+    else
+        g:Banner(Survival.Arenas[g.arena].name.." · 第 "..g.wave.." / 8 波 · 生存 "..g.waveDuration.." 秒")
+    end
     Director.BeginWave(g)
     Trials.BeginWave(g)
     Trials.BeginRisk(g)
@@ -208,6 +230,13 @@ function Survival.BeginWave(g)
         local boss=g:SpawnEnemy("boss",480,155,false) boss.born=-0.25
         g:Banner(boss.bossProfile and "回廊守卫 · 冲锋后可反击；生存60秒或击败首领"
             or "最终波 · 生存60秒或击败首领")
+    elseif g.wave>8 then
+        if g.wave%4==0 then
+            local boss=g:SpawnEnemy("boss",480,155,true) boss.born=-0.25
+            g:Banner("深渊首领降临 · 击败获取大量补给")
+        elseif g.wave%2==1 then
+            local elite=g:SpawnEnemy(g.wave%4==1 and "hunter" or "zombie",480,155,true) elite.born=-0.25
+        end
     elseif encounter and g.wave==encounter.wave then
         local elite=g:SpawnEnemy(encounter.kind,encounter.x,encounter.y,true)
         elite.born=-0.25 elite.contractElite=true
@@ -246,11 +275,12 @@ function Survival.Stats(g,w,definitions,loadout)
         stats.pierce=stats.pierce+1
         stats.sniper=true
     end
+    Soul.ModifyWeaponStats(g,w,stats)
     return stats
 end
 
 ---@param g table
-function Survival.Pickup(g,item)
+function Survival.Pickup(g,item,remote)
     if item.collected then return end
     item.collected=true
     if item.kind=="heal" then
@@ -263,9 +293,10 @@ function Survival.Pickup(g,item)
         end
         g:AddGold(item.value)
         g.waveIncome=g.waveIncome+item.value
+        Soul.OnPickup(g,item,remote)
         if item.treasure then Trials.CompletedBounty(g,item) end
     end
-    if g.sfx and #g.sfx<24 then g.sfx[#g.sfx+1]={kind="pickup",x=item.x} end
+    if not remote and g.sfx and #g.sfx<24 then g.sfx[#g.sfx+1]={kind="pickup",x=item.x} end
 end
 
 ---@param g table
@@ -316,6 +347,9 @@ end
 function Survival.OpenShop(g)
     g.state="shop"
     g.rolls=0
+    if (g.perkPoints or 0)>0 and (not g.perkChoices or #g.perkChoices==0) then
+        Soul.RollChoices(g)
+    end
     for i=1,4 do
         if not g.shop[i] or not g.shop[i].locked or g.shop[i].sold then
             local offer=Survival.GenerateOffer(g,i)
@@ -335,16 +369,17 @@ function Survival.OpenShop(g)
 end
 
 ---@param materials number
-function Survival.Interest(materials)
-    return math.min(8,math.floor(materials/10))
+---@param cap? number
+function Survival.Interest(materials,cap)
+    return math.min(cap or 8,math.floor(materials/10))
 end
 
 -- This compares reserve tiers only. EndWave still computes the actual payout
 -- after collecting ordinary drops; future combat income is not forecast here.
-function Survival.InterestQuote(materials,cost)
-    local current=Survival.Interest(materials)
+function Survival.InterestQuote(materials,cost,cap)
+    local current=Survival.Interest(materials,cap)
     if cost>materials then return current,nil end
-    return current,Survival.Interest(materials-cost)
+    return current,Survival.Interest(materials-cost,cap)
 end
 
 ---@param g table
@@ -357,9 +392,9 @@ function Survival.EndWave(g)
     -- A special treasure must be reached before the bell; ordinary materials
     -- still sweep automatically so routine collection does not become busywork.
     for _,item in ipairs(g.drops) do
-        if item.kind=="material" and not item.treasure then Survival.Pickup(g,item) end
+        if item.kind=="material" and not item.treasure then Survival.Pickup(g,item,true) end
     end
-    local interest=Survival.Interest(g.gold)
+    local interest=Survival.Interest(g.gold,SeasonPass.InterestCap(g))
     local harvest=BASE_HARVEST+g.player.harvest
     g:AddGold(interest+harvest)
     -- The one-wave reward is paid after ordinary interest and harvest. It
@@ -374,6 +409,24 @@ function Survival.EndWave(g)
     if g.wave>=g.waveMax then g:Finish(true) return end
     Survival.OpenShop(g)
     g.returnState="shop"
+end
+
+---@param g table
+---@return boolean
+function Survival.ContinueEndless(g)
+    if g.state~="win" or g.dailyMode or RewardAds.Locked(g) then return false end
+    g.endlessMode=true
+    g.settled=false
+    g.waveActive=false
+    g.bossKilled=false
+    g.defeatSource=false
+    g.waveMax=999
+    g.settledKillsAt8=g.kills or 0
+    g.seasonSettledAt8=SeasonPass.CalcRunPoints(g,true)
+    Survival.OpenShop(g)
+    g.returnState="shop"
+    Analytics.Track(g,"run_restart",{prev_result="endless_enter",prev_wave=g.wave,used_recommend=false})
+    return true
 end
 
 -- Spawn a readable group near the action, with a full 0.75 second warning.
@@ -414,7 +467,7 @@ function Survival.Spawn(g,dt)
     end
     if living>=Content.Budget.enemies then return end
     local count=math.min(5,2+math.floor(g.wave/3)+(rush and 1 or 0))
-    local deck=SPAWN_DECKS[g.wave]
+    local deck=SPAWN_DECKS[((g.wave-1)%#SPAWN_DECKS)+1]
     local specialCap=Content.SpecialCap(g.wave)
     for i=1,math.min(count,Content.Budget.enemies-living) do
         g.spawnIndex=g.spawnIndex+1
@@ -442,7 +495,7 @@ function Survival.Frame(g,dt)
         local item=g.drops[i]
         local dx,dy=p.x-item.x,p.y-item.y
         local d=math.sqrt(dx*dx+dy*dy)
-        if d<p.pickup+(g.overdriveTime>0 and 240 or 0) and d>1 then
+        if d<p.pickup+Soul.ExtraPickupRange(g)+(g.overdriveTime>0 and 380 or 0) and d>1 then
             local step=math.min(d,520*dt)
             item.x=item.x+dx/d*step item.y=item.y+dy/d*step
         end

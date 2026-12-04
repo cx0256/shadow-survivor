@@ -8,6 +8,8 @@
 ---@field SaveProgress fun(save: table, callback?: fun(ok: boolean))
 ---@field SubmitDailyScore fun(dateKey: string, score: number, callback?: fun(ok: boolean))
 ---@field FetchDailyRank fun(dateKey: string, topN: number, callback: fun(list: table[]))
+---@field SubmitEndlessWave fun(wave: number, callback?: fun(ok: boolean))
+---@field SubmitSeasonPoints fun(seasonId: string, points: number, callback?: fun(ok: boolean))
 local CloudSync={}
 local ProgressSave=require "ProgressSave"
 
@@ -89,6 +91,13 @@ function CloudSync.MergeProgress(localSave,cloudSave)
     for id,ok in pairs(jb.achievements) do if ok then jm.achievements[id]=true end end
     for d,s in pairs(ja.dailyBest) do jm.dailyBest[d]=math.max(jm.dailyBest[d] or 0, s or 0) end
     for d,s in pairs(jb.dailyBest) do jm.dailyBest[d]=math.max(jm.dailyBest[d] or 0, s or 0) end
+    jm.bestEndlessWave=math.max(ja.bestEndlessWave or 0, jb.bestEndlessWave or 0)
+    for k,pts in pairs(ja.seasonPoints or {}) do jm.seasonPoints[k]=math.max(jm.seasonPoints[k] or 0, pts or 0) end
+    for k,pts in pairs(jb.seasonPoints or {}) do jm.seasonPoints[k]=math.max(jm.seasonPoints[k] or 0, pts or 0) end
+    jm.upgrades.hp=math.max((ja.upgrades and ja.upgrades.hp) or 0,(jb.upgrades and jb.upgrades.hp) or 0)
+    jm.upgrades.atk=math.max((ja.upgrades and ja.upgrades.atk) or 0,(jb.upgrades and jb.upgrades.atk) or 0)
+    jm.upgrades.speed=math.max((ja.upgrades and ja.upgrades.speed) or 0,(jb.upgrades and jb.upgrades.speed) or 0)
+    jm.upgrades.greed=math.max((ja.upgrades and ja.upgrades.greed) or 0,(jb.upgrades and jb.upgrades.greed) or 0)
     return merged
 end
 
@@ -135,6 +144,39 @@ function CloudSync.SubmitDailyScore(dateKey,score,callback)
     end
     local key="daily_"..dateKey
     local ok=pcall(c.SetInt,c,key,math.max(0,math.floor(score or 0)),{
+        ok=function() if callback then callback(true) end end,
+        error=function() if callback then callback(false) end end,
+        timeout=function() if callback then callback(false) end end,
+    })
+    if not ok and callback then callback(false) end
+end
+
+---@param wave number
+---@param callback? fun(ok: boolean)
+function CloudSync.SubmitEndlessWave(wave,callback)
+    local c=cloudHost()
+    if not CloudSync.Available() or not c then
+        if callback then callback(false) end
+        return
+    end
+    local ok=pcall(c.SetInt,c,"endless_best",math.max(0,math.floor(wave or 0)),{
+        ok=function() if callback then callback(true) end end,
+        error=function() if callback then callback(false) end end,
+        timeout=function() if callback then callback(false) end end,
+    })
+    if not ok and callback then callback(false) end
+end
+
+---@param seasonId string
+---@param points number
+---@param callback? fun(ok: boolean)
+function CloudSync.SubmitSeasonPoints(seasonId,points,callback)
+    local c=cloudHost()
+    if not CloudSync.Available() or not c or type(seasonId)~="string" or seasonId=="" then
+        if callback then callback(false) end
+        return
+    end
+    local ok=pcall(c.SetInt,c,"season_"..seasonId,math.max(0,math.floor(points or 0)),{
         ok=function() if callback then callback(true) end end,
         error=function() if callback then callback(false) end end,
         timeout=function() if callback then callback(false) end end,

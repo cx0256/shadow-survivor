@@ -205,8 +205,14 @@ function HandleDungeonKeyDown(eventType,eventData)
         elseif key==KEY_R then
             if not game:RerollShop() then hud:Notify("材料不足，或所有商品已锁定") end
         else
-            local index=key==KEY_1 and 1 or key==KEY_2 and 2 or key==KEY_3 and 3 or key==KEY_4 and 4 or 0
-            if index>0 then hud:BuyShop(index) end
+            local perkIdx=key==KEY_Z and 1 or key==KEY_X and 2 or key==KEY_C and 3 or 0
+            if perkIdx>0 and (game.perkPoints or 0)>0 then
+                local _,msg=game:ChoosePerk(perkIdx)
+                hud:Notify(msg)
+            else
+                local index=key==KEY_1 and 1 or key==KEY_2 and 2 or key==KEY_3 and 3 or key==KEY_4 and 4 or 0
+                if index>0 then hud:BuyShop(index) end
+            end
         end
     elseif game.state=="paused" then
         if key==KEY_ESCAPE or key==KEY_P then game.state="playing" end

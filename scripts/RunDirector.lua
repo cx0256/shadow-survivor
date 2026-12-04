@@ -2,6 +2,8 @@
 local Director={}
 ---@type RunContentAPI
 local Content=require "RunContent"
+---@type SeasonPassAPI
+local SeasonPass=require "SeasonPass"
 Director.Waves=Content.WaveNames
 
 ---@param g table
@@ -15,26 +17,32 @@ end
 
 ---@param g table
 function Director.Kill(g,e)
+    local cap=SeasonPass.FrenzyMax(g)
     if g.overdriveTime<=0 then
         local before=g.frenzyCharge
-        g.frenzyCharge=math.min(8,g.frenzyCharge+(e.bounty and 4 or e.elite and 3 or 1))
-        if before<8 and g.frenzyCharge>=8 then
+        g.frenzyCharge=math.min(cap,g.frenzyCharge+(e.bounty and 4 or e.elite and 3 or 1))
+        if before<cap and g.frenzyCharge>=cap then
             g:Banner(g.burstRecovery>0 and "引燃能量已满 · 等待恢复" or "狂热就绪 · 按 E 引燃，留给密集敌群")
         end
+    end
+    if SeasonPass.ActiveKey(g)=="blood_hunt" and (e.elite or e.kind=="boss") and g.player then
+        g.player.hp=math.min(g.player.maxHp,g.player.hp+8)
     end
     if e.bounty then g.bountyKills=g.bountyKills+1 g:Banner("夺宝成功 · 拾取金色宝箱") end
 end
 
 ---@param g table
 function Director.Ignite(g)
-    if g.state~="playing" or g.frenzyCharge<8 or g.burstRecovery>0 then return false end
-    g.frenzyCharge=0 g.overdriveTime=2+(g.player and g.player.overdriveBonus or 0) g.overdrivePulse=true g.burstRecovery=9 g.burstCount=g.burstCount+1
-    g:Banner("狂热引燃 · 清场冲击与2秒强化")
-    g:Effect(g.player.x,g.player.y,155,"burst")
-    g.shake=math.max(g.shake,2)
+    if g.state~="playing" or g.frenzyCharge<SeasonPass.FrenzyMax(g) or g.burstRecovery>0 then return false end
+    g.frenzyCharge=0 g.overdriveTime=2+(g.player and g.player.overdriveBonus or 0)
+    g.overdrivePulse=true g.burstRecovery=9 g.burstCount=g.burstCount+1
+    if g.player then g.player.dashCd=0 end
+    g:Banner("狂热引燃 · 刷新翻滚 + 全屏磁吸 + 超载齐射")
+    g:Effect(g.player.x,g.player.y,165,"burst")
+    g.shake=math.max(g.shake,2.4)
     if g.sfx and #g.sfx<24 then g.sfx[#g.sfx+1]={kind="ignite",x=g.player.x,haptic="medium"} end
     local before=g.kills
-    Director.Blast(g,g.player.x,g.player.y,150,g.player.atk*2.4,false)
+    Director.Blast(g,g.player.x,g.player.y,155,g.player.atk*2.5,false)
     g.burstImmediateKills=g.burstImmediateKills+g.kills-before
     return true
 end
@@ -111,7 +119,7 @@ function Director.Formation(g)
     end
     g:Banner(reinforced and replacementRule.banner
         or profile.banner
-        or Director.Waves[g.wave]..(g.wave>=2 and " · 猎手蓄力时转向或翻滚" or " · 敌群压境"))
+        or (Director.Waves[g.wave] or ("深渊第 "..g.wave.." 波"))..(g.wave>=2 and " · 猎手蓄力时转向或翻滚" or " · 敌群压境"))
 end
 
 ---@param g table
@@ -133,15 +141,16 @@ function Director.Frame(g,dt)
     g.overdriveTime=math.max(0,g.overdriveTime-dt)
     if g.overdriveTime>0 and g.overdriveTime<=1.0 and g.overdrivePulse and g.state=="playing" then
         g.overdrivePulse=false
-        local target=g:Nearest(460)
+        local target=g:Nearest(480)
         if target then
-            g:Shoot("blade",math.atan(target.y-g.player.y,target.x-g.player.x),g.player.atk*1.8)
-            g:Effect(g.player.x,g.player.y,110,"whirl")
+            local aim=math.atan(target.y-g.player.y,target.x-g.player.x)
+            g:Shoot("blade",aim,g.player.atk*2.0)
+            g:Effect(g.player.x,g.player.y,115,"whirl")
         end
     end
     local recovery=g.burstRecovery
     g.burstRecovery=math.max(0,g.burstRecovery-dt)
-    if recovery>0 and g.burstRecovery<=0 and g.frenzyCharge>=8 then
+    if recovery>0 and g.burstRecovery<=0 and g.frenzyCharge>=SeasonPass.FrenzyMax(g) then
         g:Banner("狂热就绪 · 按 E 引燃，留给密集敌群")
     end
     local elapsed=g.waveDuration-g.waveTime

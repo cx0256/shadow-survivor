@@ -53,6 +53,12 @@ local Analytics=require "Analytics"
 local DailyTrial=require "DailyTrial"
 ---@type AchievementsAPI
 local Achievements=require "Achievements"
+---@type SeasonPassAPI
+local SeasonPass=require "SeasonPass"
+---@type CloudSyncAPI
+local CloudSync=require "CloudSync"
+---@type SoulBlessingsAPI
+local Soul=require "SoulBlessings"
 local Dungeon = {}
 Dungeon.__index = Dungeon
 
@@ -67,13 +73,19 @@ Dungeon.Weapons = {
     {id="staff", name="余烬法杖", detail="火球命中 · 范围爆炸", range=365, cooldown=1.20, damage=1.40, color={238,133,85}},
 }
 local ENEMIES = {
-    skeleton={hp=21,atk=10,speed=108,r=14,xp=4,sprite="SKEL"},
-    bat={hp=12,atk=8,speed=172,r=12,xp=3,sprite="BAT"},
-    zombie={hp=62,atk=16,speed=80,r=18,xp=6,sprite="ZOMBIE"},
-    mage={hp=32,atk=12,speed=84,r=14,xp=5,sprite="MAGE"},
-    hunter={hp=58,atk=16,speed=114,r=16,xp=7,sprite="HUNTER"},
-    boss={hp=780,atk=23,speed=83,r=27,xp=80,sprite="BRUTE"},
+    skeleton={hp=19,atk=10,speed=110,r=14,xp=5,sprite="SKEL"},
+    bat={hp=12,atk=8,speed=172,r=12,xp=4,sprite="BAT"},
+    zombie={hp=62,atk=16,speed=80,r=18,xp=8,sprite="ZOMBIE"},
+    mage={hp=32,atk=12,speed=84,r=14,xp=7,sprite="MAGE"},
+    hunter={hp=58,atk=16,speed=114,r=16,xp=9,sprite="HUNTER"},
+    boss={hp=780,atk=23,speed=84,r=27,xp=90,sprite="BRUTE"},
 }
+local WAVE_HP_SCALE={1.00,1.19,1.41,1.66,1.95,2.28,2.58,1+7*0.27}
+local function waveHpScale(wave)
+    local w=math.max(1,math.floor(wave or 1))
+    if w<=8 then return WAVE_HP_SCALE[w] end
+    return (1+7*0.27)*(1.16^(w-8))
+end
 local DEFEAT_FEEDBACK={
     hunter_charge={"猎手冲锋","看到直线预警后横向离开，别沿着冲锋方向后退。"},
     boss_charge={"首领冲锋","横向离开红色预警线，别沿着冲锋方向后退。"},
@@ -203,6 +215,11 @@ function Dungeon:RecordJournal(event) return ProgressSave.RecordJournal(self,eve
 function Dungeon:MasteryGoals() return ProgressSave.Goals(self.save.journal) end
 function Dungeon:BranchGoals() return ProgressSave.BranchGoals(self.save.journal) end
 function Dungeon:Unlocks(unlockAll) return ProgressSave.Unlocks(self.save,unlockAll) end
+function Dungeon:ToggleSeason() return SeasonPass.Toggle(self) end
+function Dungeon:ContinueEndless() return Survival.ContinueEndless(self) end
+function Dungeon:ChoosePerk(index) return Soul.ChoosePerk(self,index) end
+function Dungeon:UpgradeSanctuary(key) return Soul.UpgradeSanctuary(self,key) end
+function Dungeon:ResetSanctuary() return Soul.ResetSanctuary(self) end
 
 function Dungeon:SubmitQuickFeedback(topic)
     if topic~="smooth" and topic~="ui_crowded" and topic~="too_hard" then return false end
@@ -247,14 +264,30 @@ end
 
 function Dungeon:SpawnEnemy(kind,x,y,elite)
     local data=ENEMIES[kind]
-    local scale=1+math.max(0,self.wave-1)*0.27
-    local e={x=x,y=y,r=data.r,kind=kind,sprite=data.sprite,hp=data.hp*scale*(elite and 1.9 or 1),
-        atk=data.atk*(1+math.max(0,self.wave-1)*0.13),speed=data.speed,xp=data.xp*(elite and 2 or 1),
-        elite=elite or false,dead=false,hit=0,burnTime=0,burnDamage=0,attackCd=0.45,
+    local scale=waveHpScale(self.wave)
+    local atkScale=self.wave<=8 and (1+math.max(0,self.wave-1)*0.13) or ((1+7*0.13)*(1.08^(self.wave-8)))
+    local e={x=x,y=y,r=data.r,kind=kind,sprite=data.sprite,hp=data.hp*scale*(elite and 1.85 or 1),
+        atk=data.atk*atkScale,speed=data.speed,xp=data.xp*(elite and 3 or 1),
+        elite=elite or false,dead=false,hit=0,burnTime=0,burnDamage=0,chillTime=0,attackCd=0.45,
         shootCd=0.9+(#self.enemies%4)*0.18,born=0.5,windup=0,bossCd=2.6,charge=0,chargeX=0,chargeY=0,chargeDistance=0,laneLocked=false,
-        kickX=0,kickY=0,stagger=0,bossRecovery=0,
+        kickX=0,kickY=0,stagger=0,bossRecovery=0,bossEnraged=false,bossNovaCd=3.8,
         bounty=false,escapeTime=0}
     e.maxHp=e.hp
+    if elite and kind~="boss" and (self.wave or 0)>=4 then
+        local affixIndex=((self.wave or 4)+#self.enemies)%3+1
+        local affix=({"swift","molten","warded"})[affixIndex]
+        e.affix=affix
+        if affix=="swift" then
+            e.affixName="疾掠"
+            e.speed=math.floor(e.speed*1.22)
+        elseif affix=="molten" then
+            e.affixName="熔火"
+        else
+            e.affixName="铁壁"
+            e.shield=math.ceil(e.maxHp*0.22)
+            e.maxShield=e.shield
+        end
+    end
     if kind=="hunter" then e.bossCd=0.45 end
     if kind=="boss" then e.bossProfile=Survival.Arenas[self.arena].boss end
     self.enemies[#self.enemies+1]=e
@@ -293,7 +326,7 @@ function Dungeon:TrimDrops()
             if item.kind=="material" and not item.treasure then ordinary=i break end
         end
         if ordinary==0 then break end -- preserve protected drops over a hard cap
-        Survival.Pickup(self,table.remove(self.drops,ordinary))
+        Survival.Pickup(self,table.remove(self.drops,ordinary),true)
     end
 end
 
@@ -303,9 +336,17 @@ function Dungeon:Kill(e)
     Feel.Death(self,e)
     Director.Kill(self,e)
     WeaponEvolutions.OnKill(self,e)
+    Soul.OnKill(self,e)
+    if e.affix=="molten" and self.state=="playing" then
+        self.hazards[#self.hazards+1]={x=e.x,y=e.y,r=40,time=0.95,damage=e.atk*1.1}
+    end
     local value=e.bounty and 10 or e.kind=="boss" and 35 or e.elite and 12 or 1
     self.drops[#self.drops+1]={x=e.x,y=e.y,kind="material",value=value,xp=e.xp,collected=false,treasure=e.bounty}
-    if math.random()<0.045 then self.drops[#self.drops+1]={x=e.x+10,y=e.y,kind="heal",value=0,xp=0,collected=false} end
+    if e.elite and e.kind~="boss" then
+        self.drops[#self.drops+1]={x=clamp(e.x+12,68,892),y=clamp(e.y,118,508),kind="heal",value=0,xp=0,collected=false}
+    elseif math.random()<0.045 then
+        self.drops[#self.drops+1]={x=e.x+10,y=e.y,kind="heal",value=0,xp=0,collected=false}
+    end
     self:TrimDrops()
     self:Effect(e.x,e.y,e.r+8,"death")
     if e.kind=="boss" then self.bossKilled=true end
@@ -324,18 +365,51 @@ end
 function Dungeon:DamageEnemy(e,raw,applyEffects,source)
     if not Feel.Ready(e) then return end
     local crit=applyEffects and math.random()<self.player.crit
-    local damage=math.floor(raw*(crit and 1.7 or 1))
+    local mult=Soul.DamageMultiplier(self,e)
+    local damage=math.max(1,math.floor(raw*mult*(crit and 1.7 or 1)))
+    if (e.shield or 0)>0 then
+        if damage<e.shield then
+            e.shield=e.shield-damage
+            damage=0
+        else
+            local rem=damage-e.shield
+            e.shield=0
+            damage=rem
+            e.stagger=math.max(e.stagger or 0,0.28)
+            self:Float(e.x,e.y-e.r-22,"破盾！",{132,226,255})
+            self:Effect(e.x,e.y,36,"ricochet")
+        end
+    end
     e.hp=e.hp-damage
     e.hit=0.13
     Feel.Hit(self,e,crit,source)
-    self:Float(e.x,e.y-e.r-10,(crit and "!" or "")..damage,crit and {255,213,95} or {230,220,200})
+    local vulnerableHit=e.kind=="boss" and (e.bossRecovery or 0)>0
+    self:Float(e.x,e.y-e.r-10,(crit and "!" or vulnerableHit and "★" or "")..math.max(1,damage),
+        crit and {255,213,95} or vulnerableHit and {146,242,208} or {230,220,200})
     if applyEffects then
         local p=self.player
-        p.hp=math.min(p.maxHp,p.hp+math.min(damage,math.max(0,e.hp+damage))*p.leech)
-        local burn=p.burn+math.floor(self:WeaponCount(3)/2)*4
+        local leech=p.leech+Soul.ExtraLeech(self)
+        if leech>0 and damage>0 then
+            p.hp=math.min(p.maxHp,p.hp+math.min(damage,math.max(0,e.hp+damage))*leech)
+        end
+        local burn=p.burn+Soul.ExtraBurn(self)+math.floor(self:WeaponCount(3)/2)*4
         if burn>0 then e.burnTime=3 e.burnDamage=burn end
+        if not e.dead and e.hp>0 then
+            Soul.OnHit(self,e,crit)
+            Soul.AfterDamage(self,e)
+        end
     end
-    if e.hp<=0 then self:Kill(e) end
+    if e.kind=="boss" and not e.dead and not e.bossEnraged and e.hp>0 and e.hp<=e.maxHp*0.55 then
+        e.bossEnraged=true
+        e.bossNovaCd=1.5
+        self:Effect(e.x,e.y,148,"burst")
+        self:Banner("首领狂暴 · 二阶段暗影星环，拾取补给反击！")
+        if self.sfx and #self.sfx<24 then self.sfx[#self.sfx+1]={kind="boss_warn",x=e.x,haptic="medium"} end
+        self.drops[#self.drops+1]={x=clamp(e.x-32,70,890),y=clamp(e.y+18,120,505),kind="heal",value=0,xp=0,collected=false}
+        self.drops[#self.drops+1]={x=clamp(e.x+32,70,890),y=clamp(e.y+18,120,505),kind="material",value=12,xp=24,collected=false,treasure=false}
+        self:TrimDrops()
+    end
+    if e.hp<=0 and not e.dead then self:Kill(e) end
 end
 
 function Dungeon:Hurt(damage,source)
@@ -346,7 +420,8 @@ function Dungeon:Hurt(damage,source)
     if p.dashTime>0 or p.dashingThisFrame then
         if not p.dashRewarded and self.counterRecovery<=0 and damage>0 then
             p.dashRewarded=true
-            self.counterTime=2 self.counterRecovery=3 self.counterFlash=0.35
+            self.counterTime=SeasonPass.ActiveKey(self)=="swift_counter" and 2.8 or 2
+            self.counterRecovery=3 self.counterFlash=0.35
             self.perfectDodges=self.perfectDodges+1
             self:Float(p.x,p.y-52,"完美闪避 · 反击！",{121,245,206})
             self:Effect(p.x,p.y,58,"counter")
@@ -433,27 +508,37 @@ function Dungeon:Finish(cleared)
     if cleared then self.defeatSource=false
     elseif self.player.hp>0 then self.defeatSource="abandon" end
     self.settled=true
+    self.waveActive=false
     RewardAds.EndRun(self)
     self.state=cleared and "win" or "dead"
     Trials.ResolveRisk(self)
-    self.save.runs=self.save.runs+1
-    self.save.clears=self.save.clears+(cleared and 1 or 0)
-    self.save.kills=self.save.kills+self.kills
-    self.save.gold=self.save.gold+self.gold
-    self.save.bestFloor=math.max(self.save.bestFloor,self.floor)
-    self.newBestWave=self.wave>self.save.bestWave
-    self.save.bestWave=math.max(self.save.bestWave,self.wave)
-    self:RecordJournal("finish")
-    DailyTrial.Settle(self)
-    Achievements.EvaluateFinish(self,cleared)
+    if self.endlessMode then
+        local extraKills=math.max(0,self.kills-(self.settledKillsAt8 or 0))
+        self.save.kills=self.save.kills+extraKills
+        self.save.journal.bestEndlessWave=math.max(self.save.journal.bestEndlessWave or 0,self.wave)
+        CloudSync.SubmitEndlessWave(self.save.journal.bestEndlessWave)
+    else
+        self.save.runs=self.save.runs+1
+        self.save.clears=self.save.clears+(cleared and 1 or 0)
+        self.save.kills=self.save.kills+self.kills
+        self.save.gold=self.save.gold+self.gold
+        self.save.bestFloor=math.max(self.save.bestFloor,math.min(5,self.floor))
+        self.newBestWave=math.min(8,self.wave)>self.save.bestWave
+        self.save.bestWave=math.min(8,math.max(self.save.bestWave,self.wave))
+        self:RecordJournal("finish")
+        DailyTrial.Settle(self)
+        Achievements.EvaluateFinish(self,cleared)
+    end
+    SeasonPass.Settle(self,cleared)
     self.saveDirty=true
     if self.sfx and #self.sfx<24 then
         self.sfx[#self.sfx+1]={kind=cleared and "win" or "lose",x=self.player.x,haptic=cleared and "medium" or "heavy"}
     end
     local core=self.recipeUnlocks[1]
     local coreId=core and (core.kind.."_"..tostring(core.route or "base")) or "none"
-    Analytics.Track(self,"run_end",{result=cleared and "win" or "dead",wave=self.wave,
-        defeat_src=tostring(self.defeatSource or ""),core_id=coreId,sec=math.floor(self.runTime)},"run_end")
+    local dedupeKey=self.endlessMode and "run_end_endless" or "run_end"
+    Analytics.Track(self,"run_end",{result=cleared and "win" or (self.endlessMode and "endless_end" or "dead"),wave=self.wave,
+        defeat_src=tostring(self.defeatSource or ""),core_id=coreId,sec=math.floor(self.runTime)},dedupeKey)
 end
 
 
@@ -499,13 +584,18 @@ local function segmentHit(x1,y1,x2,y2,e,r)
     return t>=0 and t<=1 and t or false
 end
 
-function Dungeon:Shoot(kind,angle,damage,pierce)
+function Dungeon:ShootRaw(kind,angle,damage,pierce)
     local p=self.player
     local sniper=kind=="arrow" and self.weaponEvolutions[2] and self.bowRecipeRoute=="sniper"
     local speed=(kind=="arrow" and 690 or kind=="fireball" and 370 or 530)*(sniper and 1.25 or 1)
     self.shots[#self.shots+1]={x=p.x,y=p.y,originX=p.x,originY=p.y,vx=math.cos(angle)*speed,vy=math.sin(angle)*speed,
         kind=kind,originKind=kind=="arrow" and 2 or kind=="fireball" and 3 or 1,bounces=0,sniper=sniper,sniperHits=0,
         damage=damage,r=kind=="fireball" and 9 or 4,life=1.3,hits={},remaining=kind=="arrow" and (pierce or 2) or kind=="blade" and 6 or 1,enemy=false}
+end
+
+function Dungeon:Shoot(kind,angle,damage,pierce)
+    self:ShootRaw(kind,angle,damage,pierce)
+    Soul.OnShoot(self,kind,angle,damage,pierce)
 end
 
 function Dungeon:Attack(angle,slot)
@@ -539,7 +629,9 @@ function Dungeon:Cast(skill)
         p.potions=p.potions-1 p.hp=math.min(p.maxHp,p.hp+p.maxHp*0.45)
         self:Effect(p.x,p.y,50,"heal")
     elseif skill=="dash" and p.dashCd<=0 then
-        p.dashTime=0.17 p.dashCd=1.2*math.max(0.45,1-(p.dashHaste or 0)) p.invuln=0.3
+        local seasonMult=SeasonPass.ActiveKey(self)=="swift_counter" and 0.85 or 1
+        Soul.OnDash(self,p.x,p.y)
+        p.dashTime=0.17 p.dashCd=1.2*math.max(0.45,1-(p.dashHaste or 0))*seasonMult p.invuln=0.3
         p.dashRewarded=false
         if self.sfx and #self.sfx<24 then self.sfx[#self.sfx+1]={kind="dodge",x=p.x} end
     elseif skill=="whirl" and p.whirlCd<=0 then
@@ -646,7 +738,7 @@ function Dungeon:UpdateEnemy(e,dt)
     local d=distance(e,p)
     local a=math.atan(p.y-e.y,p.x-e.x)
     if e.bounty then a=a+math.pi+math.sin(e.born*5)*0.3 end
-    local speed=e.speed
+    local speed=e.speed*((e.chillTime or 0)>0 and 0.60 or 1)
     if not e.bounty and e.kind=="bat" then
         -- A light weaving flanker; the silhouette and wingbeat identify it.
         a=a+math.sin(e.born*5.2)*0.42
@@ -713,6 +805,18 @@ function Dungeon:UpdateEnemy(e,dt)
                 e.x+e.chargeX*reach,e.y+e.chargeY*reach,e.r)
             e.laneLocked=true e.kickX=0 e.kickY=0
             return
+        elseif e.bossEnraged then
+            e.bossNovaCd=(e.bossNovaCd or 4.2)-dt
+            if e.bossNovaCd<=0 then
+                e.bossNovaCd=4.5
+                local baseAim=a+0.2
+                for ringIdx=0,7 do
+                    local shotAim=baseAim+ringIdx*(math.pi/4)
+                    self.shots[#self.shots+1]={x=e.x,y=e.y,vx=math.cos(shotAim)*175,vy=math.sin(shotAim)*175,r=6,
+                        life=2.8,damage=math.max(6,math.floor(e.atk*0.85)),enemy=true,kind="hex",remaining=1,hits={}}
+                end
+                self:Effect(e.x,e.y,78,"cleave")
+            end
         end
     end
     if e.kind=="mage" then
@@ -786,7 +890,10 @@ function Dungeon:Step(dt,mx,my)
     if p.dashingThisFrame then
         p.dashTime=math.max(0,p.dashTime-dt)
         self:Move(p,p.dashX*720*dt,p.dashY*720*dt)
-    else self:Move(p,mx*p.speed*dt,my*p.speed*dt) end
+    else
+        local spd=p.speed*Soul.MoveSpeedMult(self)
+        self:Move(p,mx*spd*dt,my*spd*dt)
+    end
     p.vx=(p.x-previousX)/math.max(0.001,dt) p.vy=(p.y-previousY)/math.max(0.001,dt)
     local claimedTargets
     for _,w in ipairs(self.loadout) do
@@ -843,6 +950,8 @@ function Dungeon:Step(dt,mx,my)
     self:UpdateShots(dt)
     if self.state~="playing" then return end
     WeaponEvolutions.UpdateZones(self,dt)
+    Soul.Frame(self,dt)
+    if self.state~="playing" then return end
     -- Defer structural removal until all recursive damage callbacks finish.
     for i=#self.enemies,1,-1 do if self.enemies[i].dead then table.remove(self.enemies,i) end end
     for i=#self.effects,1,-1 do

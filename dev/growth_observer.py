@@ -279,8 +279,9 @@ class Reader:
         if delay > 0:
             time.sleep(delay)
         self.last_request = time.monotonic()
+        cmd = [self.node, str(self.cli), *args] if self.node else [str(self.cli), *args]
         try:
-            proc = subprocess.run([self.node, str(self.cli), *args], capture_output=True, timeout=65)
+            proc = subprocess.run(cmd, capture_output=True, timeout=65)
             value = json.loads((proc.stdout or proc.stderr).decode('utf-8-sig'))
             if not isinstance(value, dict) or 'ok' not in value:
                 raise ValueError('Missing CLI envelope')
@@ -401,7 +402,7 @@ def markdown(report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--node', required=True)
+    parser.add_argument('--node', default=None)
     parser.add_argument('--cli', required=True, type=Path)
     parser.add_argument('--developer-id', required=True, type=int)
     parser.add_argument('--app-id', required=True, type=int)
@@ -423,16 +424,22 @@ def main():
     out.mkdir(parents=True)
     reader = Reader(args.node, args.cli.resolve(), args.developer_id, args.app_id, out,
                     out.parent / 'cache', args.refresh)
-    # Check the installed CLI contract before sending business requests.
+    # Detect modern Go CLI ('get' / 'list-versions') vs legacy Node CLI ('get-dashboard-stats' / 'list-app-versions').
+    stats_op = 'get'
+    versions_op, versions_extra = 'list-versions', []
+    probe = reader.invoke(['schema', 'dashboard-stats', 'get'])
+    if not probe.get('ok'):
+        stats_op = 'get-dashboard-stats'
+        versions_op, versions_extra = 'list-app-versions', ['--page-all']
     required = {'dashboard-stats': {'app_id', 'developer_id', 'metric', 'start_date', 'end_date'},
                 'player-feedback': {'app_id', 'developer_id', 'start_date', 'page', 'page_size', 'order'}}
-    for service, operation in [('dashboard-stats', 'get-dashboard-stats'), ('player-feedback', 'list-player-reviews')]:
-        schema = reader.invoke(['schema', service, operation])
+    for service, operation in [('dashboard-stats', stats_op), ('player-feedback', 'list-player-reviews')]:
+        schema = probe if service == 'dashboard-stats' and stats_op == 'get' else reader.invoke(['schema', service, operation])
         save(out / (service + '-schema.json'), schema)
         properties = schema.get('data', {}).get('inputSchema', {}).get('properties', {})
         if not schema.get('ok') or not required[service].issubset(properties):
             raise SystemExit('Installed CLI schema is unavailable or changed; no business queries dispatched.')
-    responses = {metric: reader.read(metric, 'dashboard-stats', 'get-dashboard-stats',
+    responses = {metric: reader.read(metric, 'dashboard-stats', stats_op,
                                     {'metric': metric, 'start_date': start.isoformat(), 'end_date': end.isoformat()})
                  for metric in METRICS}
     pages, complete = [], False
@@ -450,7 +457,7 @@ def main():
     responses['reviews'] = pages
     responses['forum'] = reader.read('forum', 'community-management', 'list-community-moments',
                                     {'order': 'published', 'page': 1, 'page_size': 20})
-    responses['versions'] = reader.read('versions', 'app', 'list-app-versions', extra=['--page-all'], ttl=60)
+    responses['versions'] = reader.read('versions', 'app', versions_op, extra=versions_extra, ttl=60)
     report = analyze(responses, start, end, today, complete)
     if args.previous and args.previous.exists():
         report['wow'] = compare_periods(report, load(args.previous))

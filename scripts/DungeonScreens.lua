@@ -16,6 +16,11 @@ local Analytics=require "Analytics"
 local DailyTrial=require "DailyTrial"
 ---@type AchievementsAPI
 local Achievements=require "Achievements"
+---@type SeasonPassAPI
+local SeasonPass=require "SeasonPass"
+---@type SoulBlessingsAPI
+local Soul=require "SoulBlessings"
+local WeaponEvolutions=require "WeaponEvolutions"
 local Screens={}
 local C=T.C
 
@@ -37,6 +42,17 @@ local function unlockedRecipes(g)
     return names
 end
 
+---@param g table
+local function unlockedPerks(g)
+    local names={}
+    for _,id in ipairs(g.perkOrder or {}) do
+        local def=Soul.ById[id]
+        local rank=Soul.Rank(g,id)
+        if def and rank>0 then names[#names+1]=def.name.." Lv."..rank end
+    end
+    return names
+end
+
 ---@param hud table
 function Screens.Title(hud)
     local g=hud.game
@@ -48,7 +64,8 @@ function Screens.Title(hud)
         T.Label("带着你的武器，\n签下最后一份生存契约。",15,C.muted),
         T.Row({T.Badge("8 波生存"),T.Badge("6 武器槽"),T.Badge("主动闯关")},{flexWrap="wrap"}),
         T.Label("追宝或封印裂隙，完成可开捷径\n完成后可撤离，也可留下收集\n翻滚避开攻击，下一击反击1.8倍\n武器、遗物与锻造券，组成进化",12,C.muted),
-        T.Label("最高第 "..g.save.bestWave.." 波  ·  胜利 "..g.save.clears.." 局",12,C.gold)}
+        T.Label("最高第 "..g.save.bestWave.." 波  ·  胜利 "..g.save.clears.." 局"
+            ..((g.save.journal.bestEndlessWave or 0)>8 and ("  ·  深渊 "..g.save.journal.bestEndlessWave.." 波") or ""),12,C.gold)}
     if compact then
         table.remove(intro,4)
         table.remove(intro,1) -- The fixed header already carries the English kicker.
@@ -107,15 +124,59 @@ function Screens.Title(hud)
         end,"100%","theme-toggle",g.theme>1 and "primary" or nil)
         choices[#choices+1]=T.Label(Dungeon.Themes[g.theme].desc,13,C.gold,nil,"theme-rule")
     end
-    if unlocks.journal then
+    if unlocks.daily then
         local cfg=DailyTrial.Config()
         local best=g.save.journal.dailyBest and g.save.journal.dailyBest[cfg.dateKey] or 0
         choices[#choices+1]=T.Button("今日暗影试炼 · 固定种子排行"..(best>0 and ("（最高 "..best.."）") or ""),function()
             if g.state=="title" then
+                g.seasonMode=false
                 g.state="daily"
                 DailyTrial.RefreshLeaderboard(g)
             end
         end,"100%","open-daily")
+    end
+    if unlocks.season then
+        local season=g.seasonConfig or SeasonPass.Current()
+        local pts=g.save.journal.seasonPoints and g.save.journal.seasonPoints[season.id] or 0
+        local rank=SeasonPass.RankInfo(pts)
+        choices[#choices+1]=T.Button((g.seasonMode and "◆ 赛季词缀已开启 · " or "开启赛季词缀 · ")..season.name,function()
+            if g:ToggleSeason() then hud.lastState="" end
+        end,"100%","season-toggle",g.seasonMode and "primary" or nil)
+        choices[#choices+1]=T.Label("称号「"..rank.title.."」("..rank.points.."分) · "..season.desc,12,g.seasonMode and C.jade or C.muted,nil,"season-rule")
+    end
+    if unlocks.sanctuary then
+        local sanctuaryItems={
+            T.Label("暗影圣坛 · 余烬潜能（持有 "..(g.save.gold or 0).." 余烬）",14,C.gold),
+            T.Label("消费累计结算余烬强化永久潜能；每日试炼榜自动屏蔽加成以确保公平。",11,C.muted),
+        }
+        local upgradeBtns={}
+        for _,def in ipairs(Soul.SanctuaryDefs) do
+            local key=def.key
+            local lv=Soul.SanctuaryLevel(g.save,key)
+            local cost=Soul.SanctuaryCost(key,lv)
+            local maxed=lv>=def.max
+            local canAfford=not maxed and (g.save.gold or 0)>=cost
+            local btnLabel=maxed and (def.name.." MAX · "..def.summary(lv))
+                or (def.name.." Lv."..lv.."→"..(lv+1).." · "..cost.."余烬")
+            local btn=T.Button(btnLabel,function()
+                local _,msg=g:UpgradeSanctuary(key)
+                feedback(hud,msg)
+            end,compact and "100%" or "48%","sanctuary-"..key,canAfford and "primary" or nil)
+            btn:SetDisabled(not canAfford)
+            upgradeBtns[#upgradeBtns+1]=btn
+        end
+        sanctuaryItems[#sanctuaryItems+1]=T.Row(upgradeBtns,{width="100%",flexWrap="wrap",justifyContent="space-between",gap=6})
+        local spent=Soul.SanctuaryTotalSpent(g.save)
+        if spent>0 then
+            sanctuaryItems[#sanctuaryItems+1]=T.Button("重置圣印（全额返还 "..spent.." 余烬）",function()
+                local _,msg=g:ResetSanctuary()
+                feedback(hud,msg)
+            end,"100%","sanctuary-reset")
+        end
+        if hud.message and hud.message~="" then
+            sanctuaryItems[#sanctuaryItems+1]=T.Label(hud.message,11,C.jade)
+        end
+        choices[#choices+1]=T.Panel(sanctuaryItems,{id="sanctuary-panel",width="100%",padding=10,gap=7,borderColor=C.gold})
     end
     if not unlocks.roles then
         choices[#choices+1]=T.Label("完成 1 局解锁更多契约者；通关或游玩 3 局解锁新场景与挑战规则。",12,C.muted,nil,"title-unlock-hint")
@@ -317,7 +378,7 @@ function Screens.Shop(hud)
         -- Keep the first shop focused on its starter upgrade. Later shops
         -- disclose only a changed tier, alongside the existing price/result.
         if g.wave<2 then return "" end
-        local before,after=Survival.InterestQuote(g.gold,cost)
+        local before,after=Survival.InterestQuote(g.gold,cost,SeasonPass.InterestCap(g))
         if after and after<before then return "储备利息 +"..before.."→+"..after end
         return ""
     end
@@ -356,7 +417,10 @@ function Screens.Shop(hud)
             evolve,{id="recipe-card-"..kind,width=UI.GetWidth()>=840 and "31%" or "100%",height=240+T.ButtonHeight()-42,flexGrow=1,padding=10,gap=7,
             borderColor=recipe.unlocked and C.jade or ready and C.gold or C.line})
     end
-    local recipePanel=T.Panel({section("01","选择本局进化核心 · 每局一种"),
+    local coreLimit=WeaponEvolutions.CurrentLimit(g)
+    local recipeTitle=coreLimit>=2 and ("选择本局进化核心 · 双核共鸣（"..#g.recipeUnlocks.." / "..coreLimit.."）")
+        or "选择本局进化核心 · 每局一种"
+    local recipePanel=T.Panel({section("01",recipeTitle),
         T.Label("II 阶武器 + 对应遗物 + 1 张夺宝券\n同类武器继承进化；基础武器仍可混搭。",12,C.muted),
         T.Row(recipes,{width="100%",flexWrap="wrap",alignItems="stretch",gap=8}),
         T.Label("持有夺宝券 ×"..g.forgeVouchers.." · 可用于配方进化或免费 I 阶武器，任选一种用途。",11,C.gold)},
@@ -536,7 +600,11 @@ function Screens.Shop(hud)
             T.Row({sell,merge},{justifyContent="space-between"})},{padding=9,gap=7})
     end
     local p=g.player
-    inventory[#inventory+1]=T.Label(string.format("攻击 %d  /  护甲 %d\n伤害 %+.0f%%  /  攻速 %+.0f%%\n收获 %d  /  暴击 %.0f%%",p.atk,p.def,(p.damage-1)*100,(p.haste-1)*100,p.harvest,p.crit*100),12,C.muted)
+    local perkNames=unlockedPerks(g)
+    if #perkNames>0 then
+        inventory[#inventory+1]=T.Label("已觉醒赐福："..table.concat(perkNames," / "),11,C.jade)
+    end
+    inventory[#inventory+1]=T.Label(string.format("灵魂 LV.%d (%d/%d)  /  攻击 %d  /  护甲 %d\n伤害 %+.0f%%  /  攻速 %+.0f%%\n收获 %d  /  暴击 %.0f%%",g.level or 1,g.xp or 0,g.xpNeed or 18,p.atk,p.def,(p.damage-1)*100,(p.haste-1)*100,p.harvest,p.crit*100),12,C.muted)
     inventory[#inventory+1]=T.Button(hud.shopRulesExpanded and "收起共鸣与利息说明" or "查看共鸣与利息说明",function()
         hud.shopRulesExpanded=not hud.shopRulesExpanded
         hud.lastState=""
@@ -559,6 +627,36 @@ function Screens.Shop(hud)
     local sections=stockFirst and {body,recipePanel} or {recipePanel,body}
     if quickRecipe then table.insert(sections,1,quickRecipe)
     elseif g.wave>1 then table.insert(sections,1,progressPanel) end
+    if (g.perkPoints or 0)>0 then
+        if not g.perkChoices or #g.perkChoices==0 then Soul.RollChoices(g) end
+        local perkCards={}
+        local keys={"Z","X","C"}
+        local touch=T.TouchLayout()
+        for idx,perkId in ipairs(g.perkChoices) do
+            local pIndex=idx
+            local def=Soul.ById[perkId]
+            if def then
+                local nextLv=math.min(3,Soul.Rank(g,perkId)+1)
+                local pickBtn=T.Button(touch and "觉醒此赐福" or ("觉醒赐福  ["..(keys[idx] or idx).."]"),function()
+                    local _,msg=g:ChoosePerk(pIndex)
+                    feedback(hud,msg)
+                end,"100%","perk-pick-"..idx,"primary")
+                perkCards[#perkCards+1]=T.ActionCard({
+                    T.Badge(def.tag,def.color),
+                    T.Label(def.name.."  Lv."..nextLv,16,def.color),
+                    T.Label(def.desc(nextLv),12,C.paper),
+                },pickBtn,{id="perk-card-"..idx,width=UI.GetWidth()>=840 and "31%" or "100%",
+                    height=188+T.ButtonHeight()-42,flexGrow=1,padding=10,gap=7,borderColor=def.color})
+            end
+        end
+        if #perkCards>0 then
+            table.insert(sections,1,T.Panel({
+                T.Label("◆ 灵魂赐福 · 免费三选一（印记 ×"..g.perkPoints.." · 灵魂 LV."..(g.level or 1).."）",15,C.gold),
+                T.Label("战斗拾取灵魂结晶升级获得，不消耗商店材料；同赐福最高叠至 Lv.3。",11,C.muted),
+                T.Row(perkCards,{width="100%",flexWrap="wrap",alignItems="stretch",gap=8}),
+            },{id="perk-panel",width="100%",padding=12,gap=8,borderColor=C.gold}))
+        end
+    end
     local risk=Content.NextWaveRisk
     if g.wave+1>=risk.fromWave and g.wave+1<=risk.toWave and not g.riskUsed then
         local startingHp=Survival.StartingHealth(g)
@@ -578,8 +676,8 @@ function Screens.Shop(hud)
     elseif g.riskOutcome and g.riskOutcome.wave==g.wave then
         sections[#sections+1]=T.Label(Trials.RiskReceipt(g),12,C.gold,nil,"wave-risk-result")
     end
-    return sections,{T.Label("材料 "..g.gold.." · 储备利息+"..Survival.Interest(g.gold),12,C.gold,nil,"shop-reserve"),
-        T.Button("进入第 "..(g.wave+1).." 波  [Enter]",function() hud.message="" g:BeginWave() end,270,"next-wave","primary")}
+    return sections,{T.Label("材料 "..g.gold.." · 储备利息+"..Survival.Interest(g.gold,SeasonPass.InterestCap(g)),12,C.gold,nil,"shop-reserve"),
+        T.Button(g.endlessMode and ("进入深渊第 "..(g.wave+1).." 波  [Enter]") or ("进入第 "..(g.wave+1).." 波  [Enter]"),function() hud.message="" g:BeginWave() end,270,"next-wave","primary")}
 end
 
 ---@param hud table
@@ -635,7 +733,7 @@ function Screens.Result(hud)
     end
     local stats={}
     local compactStats=UI.GetWidth()<620
-    for index,pair in ipairs({{"波次",g.wave.." / 8"},{"击杀",g.kills},{"材料",g.earnedGold},{"战斗时间",math.floor(g.runTime).."s"}}) do
+    for index,pair in ipairs({{"波次",g.endlessMode and ("深渊 "..g.wave) or (g.wave.." / 8")},{"击杀",g.kills},{"材料",g.earnedGold},{"战斗时间",math.floor(g.runTime).."s"}}) do
         local value=T.Label(pair[2],27,C.gold,nil,"result-stat-value-"..index)
         value:SetStyle({whiteSpace="nowrap",flexShrink=0})
         stats[#stats+1]=T.Panel({T.Label(pair[1],11,C.muted),value},
@@ -661,7 +759,11 @@ function Screens.Result(hud)
     if riskReceipt then
         equipment[#equipment+1]=T.Label(riskReceipt,12,g.riskOutcome.reward>0 and C.gold or C.muted,nil,"wave-risk-result")
     end
-    for _,child in ipairs({T.Rule(),T.Label("本局进化核心",14,C.paper),T.Row(recipeBadges,{flexWrap="wrap"}),
+    local perkBadges={}
+    for _,name in ipairs(unlockedPerks(g)) do perkBadges[#perkBadges+1]=T.Badge(name,C.gold) end
+    if #perkBadges==0 then perkBadges[1]=T.Label("尚未觉醒灵魂赐福",12,C.muted) end
+    for _,child in ipairs({T.Rule(),T.Label("本局灵魂赐福（LV."..(g.level or 1).."）",14,C.paper),T.Row(perkBadges,{flexWrap="wrap"}),
+        T.Rule(),T.Label("本局进化核心",14,C.paper),T.Row(recipeBadges,{flexWrap="wrap"}),
         T.Rule(),T.Label("收集的遗物",14,C.paper),T.Row(items,{flexWrap="wrap"})}) do equipment[#equipment+1]=child end
     local body={T.Row(stats,{flexWrap="wrap",alignItems="stretch"}),T.Panel(equipment,{padding=18,gap=13})}
     if #g.journalNewGoals>0 then
@@ -687,16 +789,41 @@ function Screens.Result(hud)
             T.Label("本局试炼积分："..tostring(g.dailyScore or 0).." 分",13,C.jade,nil,"daily-result-score"),
         },{id="daily-result",width="100%",padding=12,gap=6,borderColor=C.gold})
     end
-    if g.state=="win" or g.dailyMode or #g.recipeUnlocks>0 then
-        local modeLabel=g.dailyMode and g.dailyConfig and g.dailyConfig.title
+    if g.state=="win" and not g.dailyMode then
+        local bestEndless=g.save.journal.bestEndlessWave or 0
+        body[#body+1]=T.Panel({
+            T.Label("暗影深渊已开启"..(bestEndless>8 and (" · 历史最高第 "..bestEndless.." 波") or ""),14,C.gold),
+            T.Label("保留本局全部武器、进化核心与遗物，进入第 9+ 波高阶无尽冲层并冲击深渊榜。",12,C.paper),
+            T.Button("踏入暗影深渊 · 挑战第 "..(g.wave+1).." 波",function()
+                if g:ContinueEndless() then hud.lastState="" end
+            end,"100%","enter-endless","primary"),
+        },{id="endless-entry-panel",width="100%",padding=12,gap=8,borderColor=C.gold})
+    elseif g.state=="dead" and not g.dailyMode and not g.endlessMode and (g.save.runs or 0)>=1 and g.wave>=2 then
+        body[#body+1]=T.Button("挑战今日暗影试炼 · 全服固定种子同台排行",function()
+            if g.state=="dead" then
+                g.seasonMode=false
+                g.state="daily"
+                DailyTrial.RefreshLeaderboard(g)
+            end
+        end,"100%","result-open-daily")
+    end
+    if g.state=="win" or g.dailyMode or g.endlessMode or g.seasonMode or #g.recipeUnlocks>0 then
+        local season=g.seasonConfig or SeasonPass.Current()
+        local seasonPts=g.save.journal.seasonPoints and g.save.journal.seasonPoints[season.id] or 0
+        local rankTitle=SeasonPass.RankInfo(seasonPts).title
+        local modeLabel=g.endlessMode and ("暗影深渊 · 第 "..g.wave.." 波")
+            or g.dailyMode and g.dailyConfig and g.dailyConfig.title
+            or g.seasonMode and season.name
             or g.theme>1 and Dungeon.Themes[g.theme].name
             or "标准生存"
         local coreSummary=#recipes>0 and table.concat(recipes," / ") or Dungeon.Weapons[g.starter].name
-        local scoreSuffix=g.dailyMode and (" · 试炼积分 "..tostring(g.dailyScore or 0)) or ""
+        local scoreSuffix=g.dailyMode and (" · 试炼积分 "..tostring(g.dailyScore or 0))
+            or ((g.seasonMode or g.endlessMode) and (" · 称号「"..rankTitle.."」") or "")
+        local waveText=g.endlessMode and ("深渊第 "..g.wave.." 波") or ("第 "..g.wave.." / 8 波")
         body[#body+1]=T.Panel({
             T.Label("暗影战报卡 · "..modeLabel,14,C.gold,nil,"share-card-title"),
             T.Label(Builds.Roles[g.role].name.." · "..coreSummary.." · "..Dungeon.Arenas[g.arena].name,12,C.paper,nil,"share-card-build"),
-            T.Label(string.format("第 %d / 8 波 · 击杀 %d · 用时 %ds%s",g.wave,g.kills,math.floor(g.runTime),scoreSuffix),12,C.jade,nil,"share-card-stats"),
+            T.Label(string.format("%s · 击杀 %d · 用时 %ds%s",waveText,g.kills,math.floor(g.runTime),scoreSuffix),12,C.jade,nil,"share-card-stats"),
             T.Label("精准闪避 "..tostring(g.perfectDodges or 0).." · 狂热 "..tostring(g.burstCount or 0).." · 截屏即可晒单到 TapTap 社区",11,C.muted,nil,"share-card-hint"),
         },{id="share-card",width="100%",padding=12,gap=6,borderColor=C.gold})
     end

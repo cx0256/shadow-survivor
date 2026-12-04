@@ -6,7 +6,7 @@ Feel.HeavyHalfArc=0.65
 
 function Feel.Init(g)
     g.melee={} g.particles={} g.sfx={} g.soundMuted=false
-    g.shake=0 g.hitPulse=0 g.combo=0 g.comboTime=0
+    g.shake=0 g.hitPulse=0 g.combo=0 g.comboTime=0 g.maxCombo=0
 end
 
 function Feel.Ready(e) return not e.dead and e.born>=0.5 end
@@ -42,9 +42,18 @@ end
 
 function Feel.Death(g,e)
     g.combo=g.comboTime>0 and g.combo+1 or 1
-    g.comboTime=1.6
-    Feel.Burst(g,e.x,e.y-12,e.kind=="boss" and 26 or 9,
-        e.kind=="bat" and {151,129,183} or {183,153,107},e.kind=="boss" and 260 or 160)
+    g.maxCombo=math.max(g.maxCombo or 0,g.combo)
+    g.comboTime=1.85
+    if g.state=="playing" and (g.combo==10 or g.combo==25 or g.combo==50) then
+        g.streakSpeedTime=2.2
+        if (g.overdriveTime or 0)<=0 then
+            g.frenzyCharge=math.min(10,(g.frenzyCharge or 0)+2)
+        end
+        local title=g.combo>=50 and "50 连斩 · 暗影无双！" or g.combo>=25 and "25 连斩 · 嗜血狂暴！" or "10 连斩 · 疾步追猎！"
+        g:Float(g.player.x,g.player.y-54,title,{255,214,102})
+    end
+    Feel.Burst(g,e.x,e.y-12,e.kind=="boss" and 28 or e.elite and 16 or 9,
+        e.kind=="bat" and {151,129,183} or e.elite and {245,198,96} or {183,153,107},e.kind=="boss" and 270 or 165)
     if e.elite or e.kind=="boss" then g.shake=3 end
 end
 

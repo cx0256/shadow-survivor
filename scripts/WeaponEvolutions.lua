@@ -43,6 +43,13 @@ function Recipes.Init(g)
     g.recipeUnlocks={}
 end
 
+function Recipes.CurrentLimit(g)
+    if g and (g.endlessMode or (g.wave or 0)>=7) then
+        return math.max(2,g.recipeLimit or 1)
+    end
+    return g and g.recipeLimit or 1
+end
+
 ---@param g table
 ---@param kind number
 ---@param route string?
@@ -64,14 +71,16 @@ function Recipes.Status(g,kind,route)
     for _,item in ipairs(g.items) do if item==def.item then itemReady=true break end end
     local currentRoute=kind==1 and g.swordRecipeRoute or kind==2 and (g.bowRecipeRoute or "base") or (g.staffRecipeRoute or "base")
     local unlocked=g.weaponEvolutions[kind] and selected==currentRoute
-    local full=#g.recipeUnlocks>=g.recipeLimit
+    local limit=Recipes.CurrentLimit(g)
+    local full=#g.recipeUnlocks>=limit
     local state=unlocked and "本局已激活" or full and "本局进化核心已确定"
+        or g.weaponEvolutions[kind] and "该系其他路线已激活"
         or tier<2 and "需要II阶同类武器"
         or not itemReady and ("需要"..def.item) or g.forgeVouchers<=0 and "需要夺宝券"
         or g.state~="shop" and "在商店完成进化" or "配方齐备"
     return {kind=kind,route=selected,name=def.name,item=def.item,desc=def.desc,tier=tier,weaponReady=tier>=2,
-        itemReady=itemReady,unlocked=unlocked,
-        canEvolve=g.state=="shop" and not unlocked and not full and tier>=2 and itemReady and g.forgeVouchers>=1,
+        itemReady=itemReady,unlocked=unlocked,limit=limit,
+        canEvolve=g.state=="shop" and not unlocked and not g.weaponEvolutions[kind] and not full and tier>=2 and itemReady and g.forgeVouchers>=1,
         stateText=state}
 end
 
@@ -82,7 +91,8 @@ function Recipes.SelectRoute(g,kind,route)
     if RewardAds.Locked(g) then return false,"广告请求中，请稍候" end
     if g.state~="shop" or g.settled then return false,"请在商店选择进化路线" end
     if not valid(kind) or route==nil or not validRoute(kind,route) then return false,"请选择有效的进化路线" end
-    if #g.recipeUnlocks>0 then return false,"本局核心已确定，下局可更换路线" end
+    if g.weaponEvolutions[kind] then return false,"该武器核心已激活" end
+    if #g.recipeUnlocks>=Recipes.CurrentLimit(g) then return false,"本局核心已确定，下局可更换路线" end
     local current=kind==1 and g.swordRecipeRoute or kind==2 and (g.bowRecipeRoute or "base") or (g.staffRecipeRoute or "base")
     if current==route then return true,"当前路线已选中" end
     if kind==1 then g.swordRecipeRoute=route

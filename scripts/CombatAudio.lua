@@ -14,11 +14,13 @@ local cursor=0
 local pickupChain=0
 local lastPickupAt=-10
 
-local UI_KINDS={buy=true,fuse=true,evolve=true,win=true,lose=true}
+local UI_KINDS={buy=true,fuse=true,evolve=true,levelup=true,win=true,lose=true}
 local GAPS={swing=0.075,hit=0.045,crit=0.045,pickup=0.04,dodge=0.08,counter=0.10,
-    ignite=0.12,buy=0.06,fuse=0.08,evolve=0.12,boss_warn=0.25,hurt=0.08,win=0.25,lose=0.25}
+    ignite=0.12,buy=0.06,fuse=0.08,evolve=0.12,levelup=0.10,lightning=0.07,execute=0.08,
+    boss_warn=0.25,hurt=0.08,win=0.25,lose=0.25}
 local GAINS={swing=0.20,hit=0.26,crit=0.36,pickup=0.22,dodge=0.25,counter=0.34,
-    ignite=0.38,buy=0.30,fuse=0.35,evolve=0.40,boss_warn=0.34,hurt=0.34,win=0.38,lose=0.35}
+    ignite=0.38,buy=0.30,fuse=0.35,evolve=0.40,levelup=0.36,lightning=0.30,execute=0.34,
+    boss_warn=0.34,hurt=0.34,win=0.38,lose=0.35}
 
 local function loadSound(name)
     local sound=cache:GetResource("Sound","audio/combat/"..name..".wav")
@@ -38,7 +40,7 @@ function Audio.Init()
     bgmSource:SetSoundType(SOUND_MUSIC)
     sounds={}
     for _,name in ipairs({"swing","hit","crit","pickup","dodge","counter","ignite",
-        "buy","fuse","evolve","boss_warn","hurt","win","lose","bgm_loop"}) do
+        "buy","fuse","evolve","levelup","lightning","execute","boss_warn","hurt","win","lose","bgm_loop"}) do
         sounds[name]=loadSound(name)
         last[name]=-10
     end

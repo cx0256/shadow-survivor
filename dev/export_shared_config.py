@@ -91,13 +91,14 @@ SHARED_CONFIG = {
         },
     ],
     "ENEMIES": {
-        "skeleton": {"hp": 21, "atk": 10, "speed": 108, "r": 14, "xp": 4, "name": "骷髅"},
-        "bat": {"hp": 12, "atk": 8, "speed": 172, "r": 12, "xp": 3, "name": "蝙蝠"},
-        "zombie": {"hp": 62, "atk": 16, "speed": 80, "r": 18, "xp": 6, "name": "僵尸"},
-        "mage": {"hp": 32, "atk": 12, "speed": 84, "r": 14, "xp": 5, "name": "法师"},
-        "hunter": {"hp": 58, "atk": 16, "speed": 114, "r": 16, "xp": 7, "name": "猎手"},
-        "boss": {"hp": 780, "atk": 23, "speed": 83, "r": 27, "xp": 80, "name": "首领"},
+        "skeleton": {"hp": 19, "atk": 10, "speed": 110, "r": 14, "xp": 5, "name": "骷髅"},
+        "bat": {"hp": 12, "atk": 8, "speed": 172, "r": 12, "xp": 4, "name": "蝙蝠"},
+        "zombie": {"hp": 62, "atk": 16, "speed": 80, "r": 18, "xp": 8, "name": "僵尸"},
+        "mage": {"hp": 32, "atk": 12, "speed": 84, "r": 14, "xp": 7, "name": "法师"},
+        "hunter": {"hp": 58, "atk": 16, "speed": 114, "r": 16, "xp": 9, "name": "猎手"},
+        "boss": {"hp": 780, "atk": 23, "speed": 84, "r": 27, "xp": 90, "name": "首领"},
     },
+    "WAVE_HP_SCALE": [1.00, 1.19, 1.41, 1.66, 1.95, 2.28, 2.58, 2.89],
     "ROLES": [
         {
             "id": "balanced",
@@ -366,8 +367,40 @@ SHARED_CONFIG = {
         "quick_feedback",
         "share_action",
         "revisit_bonus",
+        "perk_chosen",
     ],
     "REVISIT_SCENES": [1089, 1104, 1023, 1131, 1223],
+    "SEASON_EPOCH_UTC8": 1793548800,
+    "SEASON_DURATION_DAYS": 28,
+    "SEASONS": [
+        {"key": "blood_hunt", "name": "血月狂猎", "short": "狂猎", "desc": "引燃能量上限由 8 降至 6；击败精英或首领回复 8 点生命。"},
+        {"key": "ember_storm", "name": "余烬风暴", "short": "余烬", "desc": "所有攻击附带 +4/秒灼烧；每波开战额外获得 +4 材料。"},
+        {"key": "swift_counter", "name": "疾影反击", "short": "疾影", "desc": "翻滚冷却缩短 15%；完美闪避反击窗口延长至 2.8 秒。"},
+        {"key": "golden_pact", "name": "黄金契约", "short": "黄金", "desc": "开局自带 10 材料；波末储备利息上限由 +8 提升至 +12。"},
+    ],
+    "SEASON_RANKS": [
+        {"min": 0, "title": "见习猎影"},
+        {"min": 300, "title": "破阵契约者"},
+        {"min": 900, "title": "暗影执政官"},
+        {"min": 2000, "title": "深渊主宰"},
+    ],
+    "SOUL_BLESSINGS": [
+        {"id": "chain_lightning", "name": "雷霆链击", "tag": "连锁雷击"},
+        {"id": "orbit_blades", "name": "护体星刃", "tag": "环绕飞刃"},
+        {"id": "shadow_clone", "name": "残影诱饵", "tag": "翻滚分身"},
+        {"id": "reaper_scythe", "name": "死神处决", "tag": "残血斩杀"},
+        {"id": "combo_surge", "name": "疾风连戮", "tag": "连杀加速"},
+        {"id": "frost_nova", "name": "极寒磁暴", "tag": "冰环控场"},
+        {"id": "ember_eruption", "name": "余烬爆燃", "tag": "灼烧殉爆"},
+        {"id": "blood_fury", "name": "血怒战狂", "tag": "绝境嗜血"},
+        {"id": "volley_mastery", "name": "神兵百裂", "tag": "散射扩刃"},
+    ],
+    "SANCTUARY_DEFS": [
+        {"key": "hp", "name": "血脉圣印", "baseCost": 30, "stepCost": 25, "max": 5},
+        {"key": "atk", "name": "锋芒圣印", "baseCost": 35, "stepCost": 30, "max": 5},
+        {"key": "speed", "name": "疾影圣印", "baseCost": 25, "stepCost": 25, "max": 5},
+        {"key": "greed", "name": "秘宝圣印", "baseCost": 30, "stepCost": 25, "max": 5},
+    ],
 }
 
 
