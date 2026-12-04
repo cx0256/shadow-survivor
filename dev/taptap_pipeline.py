@@ -321,6 +321,12 @@ def cmd_mcp_smoke(_args: argparse.Namespace) -> int:
             proc.kill()
 
 
+def cmd_git_sync(_args: argparse.Namespace) -> int:
+    res = run_maker(["git", "sync", "--target-dir", str(PROJECT_ROOT)], timeout=120)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return 0 if res.get("_exit_code", 1) == 0 else 1
+
+
 def cmd_build(_args: argparse.Namespace) -> int:
     exclude_path = PROJECT_ROOT / ".git" / "info" / "exclude"
     if exclude_path.parent.is_dir():
@@ -329,16 +335,18 @@ def cmd_build(_args: argparse.Namespace) -> int:
         missing_rules = [r for r in extra_rules if r not in existing]
         if missing_rules:
             exclude_path.write_text(existing.rstrip() + "\n" + "\n".join(missing_rules) + "\n", encoding="utf-8")
+    run_maker(["git", "sync", "--target-dir", str(PROJECT_ROOT)], timeout=90)
     res = run_maker(["build", "--target-dir", str(PROJECT_ROOT), "--json"], timeout=300)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res.get("_exit_code", 1) == 0 else 1
 
 
 def cmd_qrcode(args: argparse.Namespace) -> int:
-    res = run_maker(
-        ["qrcode", "--target-dir", str(PROJECT_ROOT), "--confirmed-screen-orientation", args.orientation, "--json"],
-        timeout=120,
-    )
+    cli_args = ["qrcode", "--target-dir", str(PROJECT_ROOT)]
+    if args.orientation:
+        cli_args.extend(["--confirmed-screen-orientation", args.orientation])
+    cli_args.append("--json")
+    res = run_maker(cli_args, timeout=120)
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0 if res.get("_exit_code", 1) == 0 else 1
 
@@ -353,9 +361,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("check-metas", help="Check all binary assets under assets/ have .meta files")
     sub.add_parser("project-check", help="Run Maker 0.0.42 project-check collect snapshot")
     sub.add_parser("mcp-smoke", help="Verify MCP stdio handshake and tools/list via mcp_config.json")
-    sub.add_parser("build", help="Push and build current project on TapTap Maker")
+    sub.add_parser("git-sync", help="Fetch and sync with Maker origin/main")
+    sub.add_parser("build", help="Sync, push, and build current project on TapTap Maker")
     p_qr = sub.add_parser("qrcode", help="Generate latest Spark test QR code")
-    p_qr.add_argument("--orientation", choices=["landscape", "portrait"], default="landscape")
+    p_qr.add_argument("--orientation", choices=["landscape", "portrait"], default=None)
     return parser
 
 
@@ -368,6 +377,7 @@ def main() -> int:
         "check-metas": cmd_check_metas,
         "project-check": cmd_project_check,
         "mcp-smoke": cmd_mcp_smoke,
+        "git-sync": cmd_git_sync,
         "build": cmd_build,
         "qrcode": cmd_qrcode,
     }
