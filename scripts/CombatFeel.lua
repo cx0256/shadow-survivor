@@ -6,7 +6,12 @@ Feel.HeavyHalfArc=0.65
 
 function Feel.Init(g)
     g.melee={} g.particles={} g.sfx={} g.soundMuted=false
-    g.shake=0 g.hitPulse=0 g.combo=0 g.comboTime=0 g.maxCombo=0
+    g.shake=0 g.trauma=0 g.hitPulse=0 g.combo=0 g.comboTime=0 g.maxCombo=0
+end
+
+function Feel.AddTrauma(g,amount)
+    g.trauma=math.max(0,math.min(1.0,(g.trauma or 0)+(amount or 0)))
+    g.shake=math.max(g.shake or 0,g.trauma*g.trauma*7.5)
 end
 
 function Feel.Ready(e) return not e.dead and e.born>=0.5 end
@@ -34,10 +39,12 @@ function Feel.Hit(g,e,crit,source)
     e.kickX=e.kickX+dx/len*force*resistance*9
     e.kickY=e.kickY+dy/len*force*resistance*9
     e.stagger=math.max(e.stagger,e.kind=="boss" and 0 or 0.065)
+    e.squash=crit and 0.28 or 0.18
     g.hitPulse=math.max(g.hitPulse,crit and 1 or 0.45)
     if #g.sfx<24 then g.sfx[#g.sfx+1]={kind=crit and "crit" or "hit",x=e.x,haptic=crit and "light" or nil} end
+    Feel.AddTrauma(g,crit and 0.36 or 0.12)
     if crit then g.shake=math.max(g.shake,1.6) end
-    Feel.Burst(g,e.x,e.y-10,crit and 9 or 5,crit and {255,204,95} or {229,231,215},crit and 190 or 135)
+    Feel.Burst(g,e.x,e.y-10,crit and 11 or 6,crit and {255,212,96} or {236,238,224},crit and 205 or 145)
 end
 
 function Feel.Death(g,e)
@@ -54,7 +61,10 @@ function Feel.Death(g,e)
     end
     Feel.Burst(g,e.x,e.y-12,e.kind=="boss" and 28 or e.elite and 16 or 9,
         e.kind=="bat" and {151,129,183} or e.elite and {245,198,96} or {183,153,107},e.kind=="boss" and 270 or 165)
-    if e.elite or e.kind=="boss" then g.shake=3 end
+    if e.elite or e.kind=="boss" then
+        Feel.AddTrauma(g,e.kind=="boss" and 0.85 or 0.48)
+        g.shake=3
+    end
 end
 
 function Feel.Sword(g,w,angle,stats)
@@ -71,6 +81,7 @@ function Feel.Sword(g,w,angle,stats)
         hits={},x=g.player.x,y=g.player.y,slot=w}
     w.swing=swing
     g.melee[#g.melee+1]=swing
+    if g.player then g.player.squash=heavy and 0.22 or 0.12 end
     if #g.sfx<24 then g.sfx[#g.sfx+1]={kind="swing",x=g.player.x} end
 end
 
@@ -102,6 +113,17 @@ function Feel.UpdateSwords(g,dt)
                     end
                 end
             end
+            for _,b in ipairs(g.barrels or {}) do
+                if not b.exploded then
+                    local dx,dy=b.x-s.x,b.y-s.y
+                    local d=math.sqrt(dx*dx+dy*dy)
+                    local offset=math.atan(math.sin(math.atan(dy,dx)-s.angle),math.cos(math.atan(dy,dx)-s.angle))
+                    local pad=math.asin(math.min(1,b.r/math.max(b.r,d)))
+                    if d<=s.range+b.r and offset+pad>=lo and offset-pad<=hi then
+                        g:DetonateBarrel(b)
+                    end
+                end
+            end
         end
         if s.age>=s.duration then
             if s.slot.swing==s then s.slot.swing=false end
@@ -111,7 +133,15 @@ function Feel.UpdateSwords(g,dt)
 end
 
 function Feel.Update(g,dt)
-    g.shake=math.max(0,g.shake-dt*18)
+    g.trauma=math.max(0,(g.trauma or 0)-dt*1.65)
+    local traumaShake=g.trauma*g.trauma*7.5
+    g.shake=math.max(traumaShake,math.max(0,g.shake-dt*18))
+    if g.player and (g.player.squash or 0)>0 then
+        g.player.squash=math.max(0,g.player.squash-dt*6.8)
+    end
+    for _,e in ipairs(g.enemies or {}) do
+        if (e.squash or 0)>0 then e.squash=math.max(0,e.squash-dt*7.2) end
+    end
     g.hitPulse=math.max(0,g.hitPulse-dt*7)
     g.comboTime=math.max(0,g.comboTime-dt)
     if g.comboTime<=0 then g.combo=0 end

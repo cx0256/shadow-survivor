@@ -1,12 +1,19 @@
--- Obsidian / engraved copper / vermilion. Shared by every game surface.
+-- Dark Obsidian × PixelForge Arcade UI: sharp 0px corners, 2px beveled strokes, hard drop shadows.
 local UI=require "urhox-libs/UI"
 local T={}
-T.C={ink={10,15,19,255},panel={18,25,30,255},raised={25,34,39,255},
-    line={66,71,68,255},gold={218,181,112,255},paper={236,230,210,255},
-    muted={156,165,160,255},red={209,87,71,255},jade={111,200,167,255},blue={111,184,212,255}}
+T.C={ink={11,13,22,255},panel={20,24,38,255},raised={30,36,56,255},
+    line={62,72,104,255},gold={236,192,98,255},paper={242,239,230,255},
+    muted={158,168,188,255},red={235,77,85,255},jade={62,214,178,255},blue={84,182,242,255}}
 T.Tiers={"I","II","III","IV"}
-T.Rarity={{153,164,160,255},{111,200,167,255},{181,150,219,255},{240,191,97,255}}
+T.Rarity={{158,168,188,255},{62,214,178,255},{182,146,246,255},{248,202,92,255}}
 T.Weapon={T.C.gold,T.C.jade,T.C.red}
+local PIXEL_BTN_SHADOW={
+    {x=3,y=3,blur=0,color={6,8,18,210}},
+    {x=-1,y=-1,blur=0,color={255,255,255,42}},
+}
+local PIXEL_CARD_SHADOW={
+    {x=4,y=4,blur=0,color={6,8,18,204}},
+}
 
 -- Keep Maker's default density scaling, but size touch targets in CSS pixels.
 -- A 42-unit button otherwise becomes only 28-31px tall on a phone.
@@ -38,13 +45,14 @@ end
 function T.Button(value,action,width,id,variant)
     local primary=variant=="primary"
     return UI.Button{id=id,text=value,onClick=action,width=width or "100%",minHeight=T.ButtonHeight(),height=T.ButtonHeight(),
-        flexShrink=1,fontSize=T.TouchUnits(13),borderRadius=2,borderWidth=1,
+        flexShrink=1,fontSize=T.TouchUnits(13),borderRadius=0,borderWidth=2,
+        boxShadow=PIXEL_BTN_SHADOW,
         backgroundColor=primary and T.C.gold or T.C.raised,
-        hoverBackgroundColor=primary and {239,205,144,255} or {43,53,56,255},
-        pressedBackgroundColor=primary and {172,132,69,255} or T.C.ink,
+        hoverBackgroundColor=primary and {250,212,130,255} or {42,50,78,255},
+        pressedBackgroundColor=primary and {182,138,54,255} or T.C.ink,
         textColor=primary and T.C.ink or T.C.paper,
-        borderColor=primary and T.C.gold or T.C.line,
-        disabledBackgroundColor=T.C.ink,disabledTextColor=T.C.muted,
+        borderColor=primary and {182,138,54,255} or {46,56,86,255},
+        disabledBackgroundColor={18,22,34,255},disabledTextColor=T.C.muted,
         disabledBorderColor=T.C.line}
 end
 
@@ -52,8 +60,9 @@ function T.Panel(children,props)
     props=props or {}
     props.children=children props.padding=props.padding or 14 props.gap=props.gap or 9
     props.backgroundColor=props.backgroundColor or T.C.panel
-    props.borderColor=props.borderColor or T.C.line props.borderWidth=props.borderWidth or 1
-    props.borderRadius=2
+    props.borderColor=props.borderColor or T.C.line props.borderWidth=props.borderWidth or 2
+    props.borderRadius=0
+    if props.boxShadow==nil then props.boxShadow=PIXEL_CARD_SHADOW end
     return UI.Panel(props)
 end
 
@@ -128,7 +137,7 @@ end
 function T.Badge(value,c)
     local name=T.Label(value,11,c or T.C.gold,"center")
     name:SetStyle({whiteSpace="nowrap",flexShrink=0})
-    return UI.Panel{paddingHorizontal=8,paddingVertical=4,borderWidth=1,borderRadius=1,
+    return UI.Panel{paddingHorizontal=8,paddingVertical=4,borderWidth=2,borderRadius=0,
         flexShrink=0,borderColor=c or T.C.line,backgroundColor=T.C.ink,children={name}}
 end
 

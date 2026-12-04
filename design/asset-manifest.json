@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "game": "暗影幸存者 (Shadow Survivor)",
+  "art_direction": "Dark Obsidian × Ember 16-bit Pixel Art (FusionPixel + Nearest-Neighbor PNG Atlases)",
+  "assets": [
+    {
+      "id": "actors_atlas",
+      "path": "assets/sprites/actors_atlas.png",
+      "size": "256x256",
+      "frames_count": 44,
+      "has_true_alpha": true,
+      "edge_extrusion_px": 1,
+      "filtering": "NVG_IMAGE_NEAREST",
+      "source": {
+        "kind": "procedural-pixel-compiler",
+        "script": "dev/build_pixel_atlas.py"
+      },
+      "license": "Proprietary / First-Party Original",
+      "technical_checks_passed": true
+    },
+    {
+      "id": "title_keyart",
+      "path": "assets/sprites/title_keyart.png",
+      "size": "960x540",
+      "filtering": "NVG_IMAGE_NEAREST",
+      "source": {
+        "kind": "taptap-maker-generate-image",
+        "note": "AI-generated draft inspected & normalized; zero baked text"
+      },
+      "license": "TapTap Maker Commercial Project Asset License",
+      "technical_checks_passed": true
+    },
+    {
+      "id": "tile_obsidian",
+      "path": "assets/sprites/tile_obsidian.png",
+      "size": "96x96",
+      "seamless_repeat": true,
+      "source": {
+        "kind": "procedural-pixel-compiler",
+        "script": "dev/build_pixel_atlas.py"
+      },
+      "license": "Proprietary / First-Party Original",
+      "technical_checks_passed": true
+    },
+    {
+      "id": "tile_gallery",
+      "path": "assets/sprites/tile_gallery.png",
+      "size": "96x96",
+      "seamless_repeat": true,
+      "source": {
+        "kind": "procedural-pixel-compiler",
+        "script": "dev/build_pixel_atlas.py"
+      },
+      "license": "Proprietary / First-Party Original",
+      "technical_checks_passed": true
+    },
+    {
+      "id": "tile_molten",
+      "path": "assets/sprites/tile_molten.png",
+      "size": "96x96",
+      "seamless_repeat": true,
+      "source": {
+        "kind": "procedural-pixel-compiler",
+        "script": "dev/build_pixel_atlas.py"
+      },
+      "license": "Proprietary / First-Party Original",
+      "technical_checks_passed": true
+    },
+    {
+      "id": "tile_frost",
+      "path": "assets/sprites/tile_frost.png",
+      "size": "96x96",
+      "seamless_repeat": true,
+      "source": {
+        "kind": "procedural-pixel-compiler",
+        "script": "dev/build_pixel_atlas.py"
+      },
+      "license": "Proprietary / First-Party Original",
+      "technical_checks_passed": true
+    }
+  ]
+}

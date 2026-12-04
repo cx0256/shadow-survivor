@@ -68,6 +68,7 @@ function ProgressSave.NormalizeJournal(value)
         end
     end
     journal.arenas.dungeon=count(arenas.dungeon) journal.arenas.gallery=count(arenas.gallery)
+    journal.arenas.molten=count(arenas.molten) journal.arenas.frost=count(arenas.frost)
     journal.feats.threeExits=feats.threeExits==true
     journal.feats.guard=feats.guard==true
     journal.feedbackPrompted=math.min(2,count(value.feedbackPrompted))
@@ -190,7 +191,7 @@ function ProgressSave.RecordJournal(g,event)
         if g.state=="win" then
             local role=ProgressSave.RoleKeys[g.role]
             if role then journal.roles[role]=count(journal.roles[role]+1) end
-            local arena=g.arena==2 and "gallery" or "dungeon"
+            local arena=g.arena==4 and "frost" or g.arena==3 and "molten" or g.arena==2 and "gallery" or "dungeon"
             journal.arenas[arena]=count(journal.arenas[arena]+1)
             local contract=ProgressSave.ContractKeys[g.contract-1]
             if contract then journal.contracts[contract]=count(journal.contracts[contract]+1) end

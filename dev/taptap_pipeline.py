@@ -181,6 +181,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
             ("qa/Refactor2Rules.lua", 390, 844),
             ("qa/Refactor2Rules.lua", 1920, 1080),
         ])
+    pipeline3_suite = PROJECT_ROOT / "scripts" / "qa" / "Pipeline3Rules.lua"
+    if pipeline3_suite.is_file():
+        suites.extend([
+            ("qa/Pipeline3Rules.lua", 390, 844),
+            ("qa/Pipeline3Rules.lua", 1920, 1080),
+        ])
     if args.quick:
         suites = [s for s in suites if s[1] == 390]
 
@@ -351,6 +357,32 @@ def cmd_qrcode(args: argparse.Namespace) -> int:
     return 0 if res.get("_exit_code", 1) == 0 else 1
 
 
+def cmd_compile_assets(_args: argparse.Namespace) -> int:
+    scripts = [
+        PROJECT_ROOT / "dev" / "compile_ldtk.py",
+        PROJECT_ROOT / "dev" / "build_pixel_atlas.py",
+        PROJECT_ROOT / ".gemini" / "skills" / "game-docs" / "scripts" / "check_docs.py",
+    ]
+    for idx, script in enumerate(scripts):
+        if not script.is_file():
+            print(f"Missing studio script: {script}", file=sys.stderr)
+            return 1
+        cmd = [sys.executable, str(script)]
+        if script.name == "check_docs.py":
+            cmd.append(str(PROJECT_ROOT / "design"))
+        proc = subprocess.run(cmd, cwd=str(PROJECT_ROOT), text=True, encoding="utf-8", errors="replace")
+        if proc.returncode != 0:
+            return proc.returncode
+    return 0
+
+
+def cmd_balance(args: argparse.Namespace) -> int:
+    sim = PROJECT_ROOT / "dev" / "balance_sim.py"
+    cmd = [sys.executable, str(sim), "--runs", str(args.runs)]
+    proc = subprocess.run(cmd, cwd=str(PROJECT_ROOT), text=True, encoding="utf-8", errors="replace")
+    return proc.returncode
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Shadow Survivors TapTap Maker 0.0.42+ workflow CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -365,6 +397,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("build", help="Sync, push, and build current project on TapTap Maker")
     p_qr = sub.add_parser("qrcode", help="Generate latest Spark test QR code")
     p_qr.add_argument("--orientation", choices=["landscape", "portrait"], default=None)
+    sub.add_parser("compile-assets", help="Compile LDtk arenas, pack PNG sprite atlas, and verify design docs")
+    p_bal = sub.add_parser("balance", help="Run quantitative TTK, economy, and Monte-Carlo balance gate")
+    p_bal.add_argument("--runs", type=int, default=1000)
     return parser
 
 
@@ -380,6 +415,8 @@ def main() -> int:
         "git-sync": cmd_git_sync,
         "build": cmd_build,
         "qrcode": cmd_qrcode,
+        "compile-assets": cmd_compile_assets,
+        "balance": cmd_balance,
     }
     return dispatch[args.command](args)
 

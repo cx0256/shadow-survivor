@@ -1,24 +1,98 @@
 -- Original ember-dungeon pixel characters. Every enemy has its own silhouette,
 -- equipment and two motion frames; palette values stay readable on the dark floor.
+local heroPalette={
+    k={16,18,26},     -- deep outline
+    M={196,210,226},  -- steel highlight
+    m={112,126,148},  -- steel mid
+    d={58,68,86},     -- dark armor
+    v={62,228,192},   -- glowing jade visor
+    c={208,58,54},    -- crimson cloak highlight
+    C={132,32,34},    -- crimson cloak shadow
+    g={236,192,98},   -- ember gold trim
+    b={78,56,42},     -- leather boots
+}
+
 local Sprites = {
-HERO = { rows = {".......cc.......","......kkkk......",".....kMMMMk.....","....kMmmmmMk....","....kMvvvvMk....","....kMvvvvMk....","....kMmmmmMk....","...kkcccccckk...","..kccCccccCcck..","..kccCccccCcck..","..kccCccccCcck..","...kcccccccck...","....kcckkcck....","....kbbk.kbbk...","....kkkk.kkkk...","................"}, palette = {
-["k"]={21,16,14},
-["M"]={159,171,185},
-["m"]={77,87,99},
-["v"]={21,26,32},
-["c"]={184,52,44},
-["C"]={122,30,25},
-["b"]={51,41,31},
-}},
-HERO_B = { rows = {".......cc.......","......kkkk......",".....kMMMMk.....","....kMmmmmMk....","....kMvvvvMk....","....kMvvvvMk....","....kMmmmmMk....","...kkcccccckk...","..kccCccccCcck..","..kccCccccCcck..","..kccCccccCcck..","...kcccccccck...","....kcckkcck....","...kbbk...kbbk..","...kkkk...kkkk..","................"}, palette = {
-["k"]={21,16,14},
-["M"]={159,171,185},
-["m"]={77,87,99},
-["v"]={21,26,32},
-["c"]={184,52,44},
-["C"]={122,30,25},
-["b"]={51,41,31},
-}},
+HERO = { rows = {
+    "........kkkk........",
+    "......kkMMMMkk......",
+    ".....kMMmmmmMMk.....",
+    "....kMmmddddmmMk....",
+    "....kmdvvvvvvdmk....",
+    "....kmdmkvvkmddk....",
+    ".....kddddddddk.....",
+    "...kkggccccccggkk...",
+    "..kgMcCccccccCcMgk..",
+    "..kmmcCccccccCcmmk..",
+    "..kddcCccggccCcddk..",
+    "...kccCccccccCcck...",
+    "...kCcccckkccccCk...",
+    "..kCCccck..kcccCCk..",
+    "..kCcck.kbbk.kccCk..",
+    "...kkk..kbbk..kkk...",
+    "........kkkk........",
+    "....................",
+}, palette = heroPalette },
+HERO_B = { rows = {
+    "........kkkk........",
+    "......kkMMMMkk......",
+    ".....kMMmmmmMMk.....",
+    "....kMmmddddmmMk....",
+    "....kmdvvvvvvdmk....",
+    "....kmdmkvvkmddk....",
+    ".....kddddddddk.....",
+    "...kkggccccccggkk...",
+    "..kgMcCccccccCcMgk..",
+    "..kmmcCccccccCcmmk..",
+    "...kdcCccggccCcdk...",
+    "..kccCccccccccCcck..",
+    ".kCCccckk..kkcccCCk.",
+    ".kCcck.kbbk..kccCCk.",
+    "..kkk..kkkk...kbbk..",
+    "..............kkkk..",
+    "....................",
+    "....................",
+}, palette = heroPalette },
+HERO_C = { rows = {
+    "........kkkk........",
+    "......kkMMMMkk......",
+    ".....kMMmmmmMMk.....",
+    "....kMmmddddmmMk....",
+    "....kmdvvvvvvdmk....",
+    "....kmdmkvvkmddk....",
+    ".....kddddddddk.....",
+    "...kkggccccccggkk...",
+    "..kgMcCccccccCcMgk..",
+    "..kmmcCccccccCcmmk..",
+    "..kddcCccggccCcddk..",
+    "...kccCccccccCcck...",
+    "..kCCcccckkccccCCk..",
+    "..kCcck.kbbk.kcccCk.",
+    "...kkk..kkkk..kbbk..",
+    "..............kkkk..",
+    "....................",
+    "....................",
+}, palette = heroPalette },
+HERO_D = { rows = {
+    "........kkkk........",
+    "......kkMMMMkk......",
+    ".....kMMmmmmMMk.....",
+    "....kMmmddddmmMk....",
+    "....kmdvvvvvvdmk....",
+    "....kmdmkvvkmddk....",
+    ".....kddddddddk.....",
+    "...kkggccccccggkk...",
+    "..kgMcCccccccCcMgk..",
+    "..kmmcCccccccCcmmk..",
+    "...kdcCccggccCcdk...",
+    "..kccCccccccccCcck..",
+    ".kCCccc..kk..cccCCk.",
+    "..kbbk..kbbk..kccCk.",
+    "..kkkk..kkkk...kkk..",
+    "....................",
+    "....................",
+    "....................",
+}, palette = heroPalette },
 SKEL = { rows = {"................",".....kkkkkk.....","....kwwwwwwk....","....kwewwewk....","....kwwwwwwk....",".....kwkkwk.....","......kwwk......","....kkwwwwkk....","...kwwWwwWwwk...","...kwWwwwwWwk...","...kwwWwwWwwk...","....kwwwwwwk....","....kwwkkwwk....","....kwk..kwk....","....kkk..kkk....","................"}, palette = {
 ["k"]={20,17,16},
 ["w"]={216,210,192},
@@ -168,5 +242,88 @@ local bossB={table.unpack(boss)}
 bossB[22]=".......kIIik...kiIk........" bossB[23]="......kIIik....kiIIk......."
 bossB[24]=".....kIIIIk....kIIIIk......" bossB[25]=".....kkkkkk....kkkkkk......"
 Sprites.BRUTE_B=character(bossB,iron,28)
+
+local barrelPal={k={18,16,22},w={142,88,52},W={92,54,32},i={154,166,182},I={92,102,118},
+    r={238,92,48},e={255,208,96}}
+Sprites.BARREL=character({
+    ".....kkkkkk.....",
+    "...kkIIIIIIkk...",
+    "..kiwwwwwwwwik..",
+    "..kWwrrrrrrwWk..",
+    ".kWwrreeeerrwWk.",
+    ".kiiIIIIIIIIiik.",
+    ".kWwwrreeerrwWk.",
+    ".kWwwwrrrrwwwWk.",
+    ".kWwwwwwwwwwwWk.",
+    ".kiiIIIIIIIIiik.",
+    "..kWwwwwwwwwWk..",
+    "...kkWWWWWWkk...",
+    ".....kkkkkk.....",
+    "................"},barrelPal,16)
+
+local spikePal={k={14,16,24},s={40,46,66},S={26,30,44},m={196,210,228},M={118,132,154},
+    w={246,164,68},r={235,77,85}}
+Sprites.SPIKE_DOWN=character({
+    ".kkkkkkkkkkkkkkkk.",
+    "kssssssssssssssssk",
+    "ksSSssSSssSSssSSsk",
+    "ksSSssSSssSSssSSsk",
+    "kssssssssssssssssk",
+    "ksSSssSSssSSssSSsk",
+    "ksSSssSSssSSssSSsk",
+    "kssssssssssssssssk",
+    ".kkkkkkkkkkkkkkkk."},spikePal,18)
+
+Sprites.SPIKE_WARN=character({
+    ".kkkkkkkkkkkkkkkk.",
+    "kssssssssssssssssk",
+    "kswwsswwsswwsswwsk",
+    "kswwsswwsswwsswwsk",
+    "kssssssssssssssssk",
+    "kswwsswwsswwsswwsk",
+    "kswwsswwsswwsswwsk",
+    "kssssssssssssssssk",
+    ".kkkkkkkkkkkkkkkk."},spikePal,18)
+
+Sprites.SPIKE_UP=character({
+    "..k...k...k...k...",
+    ".kmk.kmk.kmk.kmk..",
+    ".krk.krk.krk.krk..",
+    "kmMmkMMmkMMmkMMmk.",
+    "kssssssssssssssssk",
+    "kskmkskmkskmkskmsk",
+    "ksmMmsmMmsmMmsmMsk",
+    "kssssssssssssssssk",
+    ".kkkkkkkkkkkkkkkk."},spikePal,18)
+
+local springPal={k={14,18,26},s={52,62,88},S={30,36,54},h={92,108,142},
+    w={44,186,164},W={96,242,214},g={212,255,244},d={24,42,48}}
+Sprites.SPRING_READY=character({
+    "....kkkkkkkkkkkk....",
+    "..kkhhhhhhhhhhhhkk..",
+    ".khsssssssssssssshk.",
+    "khswwwwWWWWWWwwwwshk",
+    "khswWWggggggggWWwshk",
+    "khswWggggggggggWwshk",
+    "khswwwwWWWWWWwwwwshk",
+    ".kssssssssssssssssk.",
+    ".kSSSSSSSSSSSSSSSSk.",
+    "..kkSSSSSSSSSSSSkk..",
+    "....kkkkkkkkkkkk....",
+    "...................."},springPal,20)
+
+Sprites.SPRING_EMPTY=character({
+    "....kkkkkkkkkkkk....",
+    "..kkhhhhhhhhhhhhkk..",
+    ".khsssssssssssssshk.",
+    "khsdddddddddddddshk.",
+    "khsddSSSSSSSSddshk..",
+    "khsddSSSSSSSSddshk..",
+    "khsdddddddddddddshk.",
+    ".kssssssssssssssssk.",
+    ".kSSSSSSSSSSSSSSSSk.",
+    "..kkSSSSSSSSSSSSkk..",
+    "....kkkkkkkkkkkk....",
+    "...................."},springPal,20)
 
 return Sprites

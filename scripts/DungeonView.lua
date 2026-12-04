@@ -8,7 +8,26 @@ local Sprites=require "Sprites"
 local Camera=require "ArenaCamera"
 ---@type SoulBlessingsAPI
 local Soul=require "SoulBlessings"
+---@type SurvivorRulesAPI
+local Survival=require "Survival"
+local Atlas=require "AtlasManifest"
 local View={}
+local texturesChecked=false
+View.atlasImage=nil
+View.titleKeyArtImage=nil
+View.tileImages={}
+
+function View.EnsureTextures(vg)
+    if texturesChecked or not nvgCreateImage then return end
+    texturesChecked=true
+    local nearest=NVG_IMAGE_NEAREST or 32
+    local repeatNearest=(NVG_IMAGE_REPEATX or 2)+(NVG_IMAGE_REPEATY or 4)+nearest
+    View.atlasImage=nvgCreateImage(vg,Atlas.image,nearest)
+    View.titleKeyArtImage=nvgCreateImage(vg,Atlas.titleKeyArt,0)
+    for biome,path in pairs(Atlas.tiles or {}) do
+        View.tileImages[biome]=nvgCreateImage(vg,path,repeatNearest)
+    end
+end
 local function color(c,alpha) return nvgRGBA(c[1],c[2],c[3],alpha or c[4] or 255) end
 local function rect(vg,x,y,w,h,c)
     nvgBeginPath(vg) nvgRect(vg,x,y,w,h) nvgFillColor(vg,color(c)) nvgFill(vg)
@@ -29,9 +48,81 @@ local function text(vg,x,y,value,size,c)
     nvgFillColor(vg,color(c)) nvgText(vg,x,y,tostring(value))
 end
 
+-- Compile adjacent pixels into runs once. The richer enemy grids need fewer
+-- NanoVG fills than one rectangle per pixel, even in a crowded later wave.
+local spriteRuns={}
+for name,s in pairs(Sprites) do
+    local runs={}
+    for row,pattern in ipairs(s.rows) do
+        local col=1
+        while col<=#pattern do
+            local key=pattern:sub(col,col)
+            local last=col
+            while last<#pattern and pattern:sub(last+1,last+1)==key do last=last+1 end
+            if s.palette[key] then runs[#runs+1]={x=col-1,y=row,w=last-col+1,c=s.palette[key]} end
+            col=last+1
+        end
+    end
+    spriteRuns[name]=runs
+end
+
+local function sprite(vg,name,x,y,size,white,flip)
+    local scale=size or 2.5
+    local frameKey=white and (name.."__HIT") or name
+    local f=Atlas.frames and (Atlas.frames[frameKey] or Atlas.frames[name])
+    if View.atlasImage and View.atlasImage>0 and f and nvgImagePattern then
+        local dw,dh=f.w*scale,f.h*scale
+        local dx,dy=-dw*0.5,(1-f.h)*scale
+        local ox,oy=dx-f.x*scale,dy-f.y*scale
+        local ex,ey=Atlas.width*scale,Atlas.height*scale
+        nvgSave(vg) nvgTranslate(vg,x,y)
+        if flip then nvgScale(vg,-1,1) end
+        nvgBeginPath(vg)
+        nvgRect(vg,dx,dy,dw,dh)
+        nvgFillPaint(vg,nvgImagePattern(vg,ox,oy,ex,ey,0,View.atlasImage,1.0))
+        nvgFill(vg)
+        nvgRestore(vg)
+        return
+    end
+    local s=Sprites[name]
+    if not s then return end
+    local w,h=#s.rows[1],#s.rows
+    nvgSave(vg) nvgTranslate(vg,x,y)
+    if flip then nvgScale(vg,-1,1) end
+    for _,run in ipairs(spriteRuns[name]) do
+        rect(vg,(run.x-w/2)*scale,(run.y-h)*scale,run.w*scale,scale,white and {255,240,210} or run.c)
+    end
+    nvgRestore(vg)
+end
+
 -- Floor objectives share their exact radius with simulation. Keep them below
 -- actors and hostile warnings so a reward never hides the next attack.
 local function drawTrial(vg,g)
+    for _,s in ipairs(g.spikes or {}) do
+        local spName=s.state=="up" and "SPIKE_UP" or s.state=="warn" and "SPIKE_WARN" or "SPIKE_DOWN"
+        sprite(vg,spName,s.x,s.y+10,2.45,false,false)
+        if s.state=="warn" then
+            local pulse=0.5+0.5*math.sin(g.time*22)
+            ring(vg,s.x,s.y,s.r,{246,164,68,math.floor(135+85*pulse)},2)
+        elseif s.state=="up" then
+            ring(vg,s.x,s.y,s.r,{235,77,85,195},2)
+        end
+    end
+    for _,sp in ipairs(g.springs or {}) do
+        local ready=(sp.cooldown or 0)<=0
+        if ready then
+            local pulse=0.5+0.5*math.sin(g.time*5+sp.x*0.02)
+            circle(vg,sp.x,sp.y,sp.r+4,{62,214,178,math.floor(20+18*pulse)})
+            ring(vg,sp.x,sp.y,sp.r,{96,242,214,math.floor(155+65*pulse)},2)
+        else
+            local ratio=1-math.min(1,(sp.cooldown or 0)/18.0)
+            ring(vg,sp.x,sp.y,sp.r,{54,72,92,110},1.5)
+            if ratio>0.05 then
+                ring(vg,sp.x,sp.y,sp.r*ratio,{62,214,178,95},1.5)
+            end
+        end
+        sprite(vg,ready and "SPRING_READY" or "SPRING_EMPTY",sp.x,sp.y+12,2.35,false,false)
+    end
     for _,z in ipairs(g.emberZones or {}) do
         local fade=math.max(0.25,math.min(1,z.life/3.5))
         circle(vg,z.x,z.y,z.r,{238,118,52,math.floor(42*fade)})
@@ -90,37 +181,6 @@ function View.ToArena(x,y,layout)
     return Camera.World(layout or View.Layout(),x,y)
 end
 
--- Compile adjacent pixels into runs once. The richer enemy grids need fewer
--- NanoVG fills than one rectangle per pixel, even in a crowded later wave.
-local spriteRuns={}
-for name,s in pairs(Sprites) do
-    local runs={}
-    for row,pattern in ipairs(s.rows) do
-        local col=1
-        while col<=#pattern do
-            local key=pattern:sub(col,col)
-            local last=col
-            while last<#pattern and pattern:sub(last+1,last+1)==key do last=last+1 end
-            if s.palette[key] then runs[#runs+1]={x=col-1,y=row,w=last-col+1,c=s.palette[key]} end
-            col=last+1
-        end
-    end
-    spriteRuns[name]=runs
-end
-
-local function sprite(vg,name,x,y,size,white,flip)
-    local s=Sprites[name]
-    if not s then return end
-    local w,h=#s.rows[1],#s.rows
-    local scale=size or 2.5
-    nvgSave(vg) nvgTranslate(vg,x,y)
-    if flip then nvgScale(vg,-1,1) end
-    for _,run in ipairs(spriteRuns[name]) do
-        rect(vg,(run.x-w/2)*scale,(run.y-h)*scale,run.w*scale,scale,white and {255,240,210} or run.c)
-    end
-    nvgRestore(vg)
-end
-
 local function torch(vg,x,y,t)
     local flame=11+math.sin(t*11+x)*2
     nvgBeginPath(vg) nvgCircle(vg,x,y,92)
@@ -131,51 +191,70 @@ local function torch(vg,x,y,t)
     rect(vg,x-1,y-3,3,6,{255,225,134})
 end
 
+local biomeStyles={
+    obsidian={bg={11,13,22},wall={17,20,32},trim={118,88,56},pillar={46,52,74},pillarHi={78,88,118},rune={62,214,178}},
+    gallery={bg={13,11,24},wall={22,18,36},trim={164,126,72},pillar={56,46,82},pillarHi={92,78,128},rune={236,192,98}},
+    molten={bg={18,10,12},wall={28,16,18},trim={214,96,52},pillar={58,34,34},pillarHi={104,58,52},rune={252,132,62}},
+    frost={bg={10,16,26},wall={16,26,42},trim={96,178,224},pillar={42,64,92},pillarHi={82,118,162},rune={124,228,255}},
+}
+
 function View.Room(vg,g)
-    rect(vg,0,0,960,624,{10,8,8})
-    for row=2,10 do
-        for col=1,18 do
-            local x,y=col*48,row*48
-            local seed=(row*97+col*37)%13
-            local base=38+seed%5
-            rect(vg,x,y,47,47,{base,base-7,base-9})
-            rect(vg,x,y,47,2,{56,45,38})
-            rect(vg,x+46,y,2,48,{20,16,15})
-            rect(vg,x,y+45,48,3,{23,18,16})
-            rect(vg,x+seed+8,y+seed*2+7,3,2,{50,40,33})
-            if seed%4==0 then
-                line(vg,x+11,y+12,x+18,y+20,{26,22,19},1)
-                line(vg,x+18,y+20,x+15,y+25,{26,22,19},1)
+    local arenaDef=Survival.Arenas[g.arena] or Survival.Arenas[1]
+    local biomeKey=(arenaDef and arenaDef.biome) or (g.arena==2 and "gallery" or "obsidian")
+    local style=biomeStyles[biomeKey] or biomeStyles.obsidian
+    rect(vg,0,0,960,624,style.bg)
+    local tileImg=View.tileImages and View.tileImages[biomeKey]
+    if tileImg and tileImg>0 and nvgImagePattern then
+        nvgBeginPath(vg)
+        nvgRect(vg,48,96,864,432)
+        nvgFillPaint(vg,nvgImagePattern(vg,48,96,96,96,0,tileImg,1.0))
+        nvgFill(vg)
+    else
+        for row=2,10 do
+            for col=1,18 do
+                local x,y=col*48,row*48
+                local seed=(row*97+col*37)%13
+                local checker=(row+col)%2==0 and 2 or 0
+                local v=seed%4+checker
+                rect(vg,x,y,47,47,{style.wall[1]+6+v,style.wall[2]+6+v,style.wall[3]+7+v})
+                rect(vg,x,y,47,2,{style.pillarHi[1]-28+v,style.pillarHi[2]-28+v,style.pillarHi[3]-32+v})
+                rect(vg,x+46,y,2,48,style.bg)
+                rect(vg,x,y+45,48,3,style.bg)
             end
         end
     end
+    ring(vg,480,312,56,{style.pillarHi[1],style.pillarHi[2],style.pillarHi[3],95},2)
+    ring(vg,480,312,38,{style.rune[1],style.rune[2],style.rune[3],52},1.5)
     for _,wall in ipairs({{0,80,960,16},{0,528,960,18},{0,96,48,432},{912,96,48,432}}) do
-        rect(vg,wall[1],wall[2],wall[3],wall[4],{22,18,18})
+        rect(vg,wall[1],wall[2],wall[3],wall[4],style.wall)
     end
-    line(vg,48,96,912,96,{91,62,42},2)
-    line(vg,48,528,912,528,{63,43,33},2)
+    line(vg,48,96,912,96,style.trim,2)
+    line(vg,48,528,912,528,style.trim,2)
+    line(vg,48,96,48,528,style.trim,2)
+    line(vg,912,96,912,528,style.trim,2)
     for _,b in ipairs(g.pillars) do
-        rect(vg,b.x-4,b.y+7,b.w+12,b.h+8,{10,8,8,115})
-        rect(vg,b.x,b.y,b.w,b.h,{57,47,40})
-        rect(vg,b.x+3,b.y+3,b.w-6,5,{89,71,56})
-        rect(vg,b.x+b.w-7,b.y+8,7,b.h-8,{32,26,23})
-        rect(vg,b.x+4,b.y+b.h-8,b.w-10,7,{38,30,26})
-        rect(vg,b.x+11,b.y+15,b.w-24,2,{68,54,44})
+        rect(vg,b.x-4,b.y+7,b.w+12,b.h+8,{6,7,12,155})
+        rect(vg,b.x,b.y,b.w,b.h,style.pillar)
+        rect(vg,b.x+2,b.y+2,b.w-4,5,style.pillarHi)
+        rect(vg,b.x+b.w-6,b.y+7,6,b.h-7,style.wall)
+        rect(vg,b.x+3,b.y+b.h-7,b.w-9,7,style.wall)
+        rect(vg,b.x+10,b.y+15,b.w-20,2,{style.rune[1],style.rune[2],style.rune[3],125})
+        rect(vg,b.x+b.w*0.5-2,b.y+20,4,math.max(6,b.h-32),{style.rune[1],style.rune[2],style.rune[3],65})
     end
-    torch(vg,144,97,g.time) torch(vg,432,97,g.time)
-    torch(vg,816,97,g.time) torch(vg,144,515,g.time) torch(vg,816,515,g.time)
-    ring(vg,480,148,26,{64,51,42},2)
+    local torches=arenaDef and arenaDef.torches or {{x=144,y=97},{x=480,y=97},{x=816,y=97},{x=144,y=515},{x=816,y=515}}
+    for _,t in ipairs(torches) do torch(vg,t.x,t.y,g.time) end
+    ring(vg,480,148,26,{style.pillarHi[1],style.pillarHi[2],style.pillarHi[3],165},2)
     if g.state=="playing" and g.waveTime<10 then
-        ring(vg,480,148,20+math.sin(g.time*6)*3,{181,88,61,120},2)
+        ring(vg,480,148,20+math.sin(g.time*6)*3,{235,77,85,140},2)
         if (g.wave or 1)>=5 then
-            rect(vg,48,96,864,4,{218,78,64,95})
-            rect(vg,48,524,864,4,{218,78,64,95})
+            rect(vg,48,96,864,4,{235,77,85,105})
+            rect(vg,48,524,864,4,{235,77,85,105})
         end
     end
     if (g.state=="playing" or g.state=="paused") and (g.xpNeed or 0)>0 then
         local ratio=math.max(0,math.min(1,(g.xp or 0)/math.max(1,g.xpNeed)))
-        rect(vg,48,91,864,4,{24,20,18,210})
-        if ratio>0 then rect(vg,48,91,864*ratio,4,{238,196,98,225}) end
+        rect(vg,48,91,864,4,{18,21,32,225})
+        if ratio>0 then rect(vg,48,91,864*ratio,4,{236,192,98,235}) end
     end
 end
 
@@ -224,6 +303,8 @@ local function drawEnemy(vg,e,g)
         circle(vg,e.x,e.y-35+bob,10+math.sin(g.time*6)*1.5,{244,124,43,30})
     end
     nvgSave(vg) nvgTranslate(vg,e.x,e.y+5+bob-lift)
+    local sq=e.squash or 0
+    if sq>0.001 then nvgScale(vg,1+sq,math.max(0.68,1-sq*0.72)) end
     if e.kind=="hunter" then
         if e.windup>0 then nvgScale(vg,1.08,0.9)
         elseif e.charge>0 then nvgRotate(vg,flip and -0.14 or 0.14) end
@@ -284,6 +365,18 @@ local function drawEnemy(vg,e,g)
     end
 end
 
+local heroFrames={"HERO","HERO_B","HERO_C","HERO_D"}
+
+local function drawBarrel(vg,b,g)
+    nvgBeginPath(vg) nvgEllipse(vg,b.x,b.y+4,b.r+3,5)
+    nvgFillColor(vg,nvgRGBA(0,0,0,135)) nvgFill(vg)
+    ring(vg,b.x,b.y,b.r+3,{242,132,68,95},1.5)
+    sprite(vg,"BARREL",b.x,b.y+5,2.4,false,false)
+    local spark=2.5+math.sin(g.time*16+b.x)*1.2
+    circle(vg,b.x,b.y-29,spark+2,{242,132,68,95})
+    circle(vg,b.x,b.y-29,spark,{255,224,118,235})
+end
+
 local function drawPlayer(vg,g)
     local p=g.player
     if (g.counterTime or 0)>0 then
@@ -303,9 +396,13 @@ local function drawPlayer(vg,g)
     if p.dashTime>0 then
         for i=1,3 do circle(vg,p.x-p.dashX*i*17,p.y-p.dashY*i*17-16,12,{95,173,209,35}) end
     end
+    local heroSprite=p.moving and heroFrames[math.floor(p.walk*1.35)%4+1] or "HERO"
     nvgSave(vg)
+    nvgTranslate(vg,p.x,p.y+6)
     if p.invuln>0 and math.sin(g.time*27)>0 then nvgGlobalAlpha(vg,0.5) end
-    sprite(vg,p.moving and math.sin(p.walk)>0 and "HERO_B" or "HERO",p.x,p.y+6,3,p.hit>0,math.cos(p.aim)<0)
+    local sq=p.squash or 0
+    if sq>0.001 then nvgScale(vg,1+sq,math.max(0.70,1-sq*0.72)) end
+    sprite(vg,heroSprite,0,0,2.75,p.hit>0,math.cos(p.aim)<0)
     nvgRestore(vg)
     for i,w in ipairs(g.loadout) do
         local orbit=(i-1)/math.max(1,#g.loadout)*math.pi*2+g.time*0.35
@@ -375,16 +472,30 @@ local function drawSwordSweep(vg,g,s)
 end
 
 function View.Draw(vg,g,bounds)
+    View.EnsureTextures(vg)
     local layout=View.Layout(g,bounds)
     nvgBeginFrame(vg,layout.w,layout.h,layout.dpr)
-    rect(vg,0,0,layout.w,layout.h,{8,7,7})
+    rect(vg,0,0,layout.w,layout.h,{9,11,18})
+    if (g.state=="title" or g.state=="daily" or g.state=="journal")
+        and View.titleKeyArtImage and View.titleKeyArtImage>0 and nvgImagePattern then
+        local scale=math.max(layout.w/960,layout.h/540)*1.04
+        local kw,kh=960*scale,540*scale
+        local kx=(layout.w-kw)*0.5+math.sin(g.time*0.45)*6
+        local ky=(layout.h-kh)*0.5+math.cos(g.time*0.35)*4
+        nvgBeginPath(vg)
+        nvgRect(vg,0,0,layout.w,layout.h)
+        nvgFillPaint(vg,nvgImagePattern(vg,kx,ky,kw,kh,0,View.titleKeyArtImage,0.92))
+        nvgFill(vg)
+        nvgEndFrame(vg)
+        return
+    end
     nvgSave(vg)
     local bounded=layout.zoomed or layout.fitted
     if bounded then nvgScissor(vg,layout.x,layout.y,layout.vw,layout.vh) end
     nvgTranslate(vg,layout.ox,layout.oy) nvgScale(vg,layout.scale,layout.scale)
     nvgSave(vg)
-    -- Subtle world-only impact motion; HUD and buttons remain stable.
-    nvgTranslate(vg,math.sin(g.time*95)*g.shake,math.cos(g.time*83)*g.shake*0.65)
+    -- Smooth non-resonant Trauma^2 impact motion; HUD and buttons remain stable.
+    nvgTranslate(vg,math.sin(g.time*51.7)*g.shake,math.cos(g.time*68.3)*g.shake*0.72)
     View.Room(vg,g)
     if bounded then nvgIntersectScissor(vg,24,64,912,480)
     else nvgIntersectScissor(vg,48,96,864,432) end
@@ -421,10 +532,13 @@ function View.Draw(vg,g,bounds)
     for _,s in ipairs(g.melee) do drawSwordSweep(vg,g,s) end
     local entities={}
     for _,e in ipairs(g.enemies) do if not e.dead then entities[#entities+1]={y=e.y,enemy=e} end end
+    for _,b in ipairs(g.barrels or {}) do if not b.exploded then entities[#entities+1]={y=b.y,barrel=b} end end
     entities[#entities+1]={y=g.player.y,hero=true}
     table.sort(entities,function(a,b) return a.y<b.y end)
     for _,entry in ipairs(entities) do
-        if entry.hero then drawPlayer(vg,g) else drawEnemy(vg,entry.enemy,g) end
+        if entry.hero then drawPlayer(vg,g)
+        elseif entry.barrel then drawBarrel(vg,entry.barrel,g)
+        else drawEnemy(vg,entry.enemy,g) end
     end
     for _,s in ipairs(g.shots) do
         local angle=math.atan(s.vy,s.vx)

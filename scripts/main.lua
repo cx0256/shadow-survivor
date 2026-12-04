@@ -77,11 +77,50 @@ function Start()
         end)
     end
     SFX.Init()
-    -- Keep UI native to Maker; raw NanoVG is reserved for arena/game effects.
-    UI.Init({theme="default-dark",scale=UI.Scale.DEFAULT,
-        fonts={{family="sans",weights={normal="Fonts/MiSans-Regular.ttf"}}}})
+    -- PixelForge Dark Obsidian UI theme + FusionPixel crisp bitmap-aligned fonts.
+    local pixelButtonShadow={
+        {x=3,y=3,blur=0,color={6,8,18,210}},
+        {x=-1,y=-1,blur=0,color={255,255,255,40}},
+    }
+    local pixelTheme=UI.Theme.ExtendTheme(UI.Theme.defaultTheme,{
+        fonts={
+            {family="sans",weights={
+                normal="Fonts/FusionPixel-12px-Prop-zh_hans.ttf",
+                bold="Fonts/FusionPixel-12px-Prop-zh_hans-Bold.ttf",
+            }},
+            {family="mono",weights={
+                normal="Fonts/FusionPixel-12px-Mono-zh_hans.ttf",
+            }},
+        },
+        colors={
+            primary={236,192,98,255},
+            primaryHover={250,212,130,255},
+            primaryPressed={186,142,58,255},
+            secondary={62,214,178,255},
+            background={11,13,22,255},
+            surface={20,24,38,255},
+            surfaceHover={30,36,56,255},
+            text={242,239,230,255},
+            textSecondary={158,168,188,255},
+            border={62,72,104,255},
+            borderFocus={236,192,98,255},
+            disabled={22,26,42,255},
+            disabledText={96,104,128,255},
+            success={80,208,136,255},
+            warning={255,214,76,255},
+            error={235,77,85,255},
+            overlay={6,8,16,215},
+        },
+        componentDefaults={borderRadius=0},
+        components={
+            Button={borderWidth=2,boxShadow=pixelButtonShadow},
+        },
+    })
+    UI.Init({theme=pixelTheme,scale=UI.Scale.DEFAULT})
     vg=nvgCreate(1)
-    nvgCreateFont(vg,"dungeon","Fonts/MiSans-Regular.ttf")
+    if nvgCreateFont(vg,"dungeon","Fonts/FusionPixel-12px-Prop-zh_hans.ttf")==-1 then
+        nvgCreateFont(vg,"dungeon","Fonts/MiSans-Regular.ttf")
+    end
     hud=HUD.New(DungeonApp.game)
     DungeonApp.ui=hud
     SubscribeToEvent(vg,"NanoVGRender","HandleDungeonRender")

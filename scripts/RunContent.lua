@@ -16,6 +16,7 @@
 ---@field Formation fun(g: table): table, boolean
 ---@type RunContentAPI
 local Content={}
+local LevelData=require "LevelData"
 Content.Durations={20,25,30,35,40,45,50,60}
 Content.Budget={enemies=64,specialBase=2,specialMax=4,specialStep=3}
 -- Wave 3–7 optional encounters. No new enemy types, currency or wave time.
@@ -35,13 +36,33 @@ Content.Contracts={
     {id="elite",name="Ⅲ · 精英遭遇",short="精英",desc="第 6 波额外出现一名精英僵尸；仍可选择提前撤离。",
         encounter={wave=6,kind="zombie",x=480,y=155,banner="精英遭遇 · 厚血僵尸入场，仍可完成目标后撤离"}},
 }
+local function arenaEntry(index,fallbackName,fallbackDesc,fallbackFormation,fallbackBiome,fallbackPillars,bossProfile)
+    local ld=LevelData.Arenas and LevelData.Arenas[index]
+    return {
+        name=(ld and ld.name) or fallbackName,
+        desc=(ld and ld.desc) or fallbackDesc,
+        formation=(ld and ld.formation) or fallbackFormation,
+        biome=(ld and ld.biome) or fallbackBiome,
+        boss=bossProfile,
+        pillars=(ld and ld.pillars) or fallbackPillars,
+        barrels=(ld and ld.barrels) or {},
+        spikes=(ld and ld.spikes) or {},
+        springs=(ld and ld.springs) or {},
+        torches=(ld and ld.torches) or {},
+    }
+end
+
 Content.Arenas={
-    {name="开阔地牢",desc="中央开阔，两侧短柱可绕行。",formation="normal",
-        pillars={{x=192,y=288,w=48,h=48},{x=720,y=288,w=48,h=48}}},
-    {name="断柱回廊",desc="横穿柱间通道，绕柱避冲锋；首领冲锋后可反击。",formation="gallery",
-        boss={id="gallery_guard",name="回廊守卫",recovery=0.75},
-        pillars={{x=288,y=186,w=72,h=76},{x=288,y=354,w=72,h=76},
-            {x=600,y=186,w=72,h=76},{x=600,y=354,w=72,h=76}}},
+    arenaEntry(1,"开阔地牢","黑曜石主厅，两侧短柱可绕行；设火药桶、暗影地刺与西侧治愈泉。","normal","obsidian",
+        {{x=192,y=288,w=48,h=48},{x=720,y=288,w=48,h=48}},nil),
+    arenaEntry(2,"断柱回廊","横穿柱间通道，绕柱避冲锋；首领冲锋后可反击。","gallery","gallery",
+        {{x=288,y=186,w=72,h=76},{x=288,y=354,w=72,h=76},{x=600,y=186,w=72,h=76},{x=600,y=354,w=72,h=76}},
+        {id="gallery_guard",name="回廊守卫",recovery=0.75}),
+    arenaEntry(3,"熔火祭坛","玄武岩祭坛环抱中央战场，三连火药桶可触发连锁爆破清屏。","ember","molten",
+        {{x=232,y=204,w=56,h=56},{x=672,y=204,w=56,h=56},{x=256,y=384,w=52,h=48},{x=652,y=384,w=52,h=48}},
+        {id="molten_warden",name="熔坛守卫",recovery=0.65}),
+    arenaEntry(4,"冰封猎场","错落寒冰方尖碑分割战线，东西双治愈泉助你高速游走拉扯。","hunt","frost",
+        {{x=216,y=196,w=52,h=64},{x=692,y=196,w=52,h=64},{x=356,y=296,w=48,h=48},{x=556,y=296,w=48,h=48}},nil),
 }
 Content.Themes={
     {id="free",name="自由组合",short="自由",desc="沿用手动选择的角色、武器、场景和挑战。"},

@@ -1,0 +1,242 @@
+{
+  "__header__": {
+    "fileType": "LDtk Project JSON",
+    "app": "LDtk",
+    "doc": "https://ldtk.io/json",
+    "schema": "https://ldtk.io/files/JSON_SCHEMA.json",
+    "appAuthor": "Sebastien 'deepnight' Benard",
+    "appVersion": "1.5.3",
+    "url": "https://ldtk.io"
+  },
+  "iid": "a19d8f40-2b10-11ef-9c42-09a45f002001",
+  "jsonVersion": "1.5.3",
+  "appBuildId": 473703,
+  "nextUid": 60,
+  "identifierStyle": "Capitalize",
+  "toc": [],
+  "worldLayout": "Free",
+  "worldGridWidth": 960,
+  "worldGridHeight": 624,
+  "defaultLevelWidth": 960,
+  "defaultLevelHeight": 624,
+  "defaultPivotX": 0,
+  "defaultPivotY": 0,
+  "defaultGridSize": 24,
+  "bgColor": "#0B0D16",
+  "defaultLevelBgColor": "#121420",
+  "minifyJson": false,
+  "externalLevels": false,
+  "exportTiled": false,
+  "simplifiedExport": false,
+  "defs": {
+    "layers": [
+      {
+        "__type": "Entities",
+        "identifier": "Entities",
+        "type": "Entities",
+        "uid": 1,
+        "gridSize": 24,
+        "pxOffsetX": 0,
+        "pxOffsetY": 0
+      },
+      {
+        "__type": "IntGrid",
+        "identifier": "Collisions",
+        "type": "IntGrid",
+        "uid": 2,
+        "gridSize": 48,
+        "intGridValues": [
+          { "value": 1, "identifier": "Wall", "color": "#262B44" },
+          { "value": 2, "identifier": "RuneFloor", "color": "#3ED6B2" }
+        ]
+      }
+    ],
+    "entities": [
+      { "identifier": "Pillar", "uid": 10, "width": 48, "height": 48, "resizableX": true, "resizableY": true, "color": "#5B688C" },
+      { "identifier": "ExplosiveBarrel", "uid": 11, "width": 28, "height": 28, "color": "#F28444" },
+      { "identifier": "SpikeTrap", "uid": 12, "width": 44, "height": 44, "color": "#EB4D55" },
+      { "identifier": "Torch", "uid": 13, "width": 16, "height": 16, "color": "#ECC062" },
+      { "identifier": "ShadowSpring", "uid": 14, "width": 48, "height": 32, "color": "#3ED6B2" }
+    ],
+    "tilesets": [],
+    "enums": [],
+    "externalEnums": [],
+    "levelFields": [
+      { "identifier": "title", "uid": 20, "__type": "String" },
+      { "identifier": "desc", "uid": 21, "__type": "String" },
+      { "identifier": "formation", "uid": 22, "__type": "String" },
+      { "identifier": "biome", "uid": 23, "__type": "String" }
+    ]
+  },
+  "levels": [
+    {
+      "identifier": "Arena_1_OpenDungeon",
+      "iid": "b0100001-2b10-11ef-9c42-09a45f002001",
+      "uid": 30,
+      "worldX": 0,
+      "worldY": 0,
+      "worldDepth": 0,
+      "pxWid": 960,
+      "pxHei": 624,
+      "__bgColor": "#121420",
+      "fieldInstances": [
+        { "__identifier": "title", "__value": "开阔地牢", "__type": "String" },
+        { "__identifier": "desc", "__value": "黑曜石主厅，两侧石柱可绕行；设火药桶、暗影地刺与西侧治愈泉。", "__type": "String" },
+        { "__identifier": "formation", "__value": "normal", "__type": "String" },
+        { "__identifier": "biome", "__value": "obsidian", "__type": "String" }
+      ],
+      "layerInstances": [
+        {
+          "__identifier": "Entities",
+          "__type": "Entities",
+          "__cWid": 40,
+          "__cHei": 26,
+          "__gridSize": 24,
+          "entityInstances": [
+            { "__identifier": "Pillar", "px": [192, 288], "width": 48, "height": 48, "fieldInstances": [] },
+            { "__identifier": "Pillar", "px": [720, 288], "width": 48, "height": 48, "fieldInstances": [] },
+            { "__identifier": "ExplosiveBarrel", "px": [324, 212], "width": 28, "height": 28, "fieldInstances": [] },
+            { "__identifier": "ExplosiveBarrel", "px": [636, 412], "width": 28, "height": 28, "fieldInstances": [] },
+            { "__identifier": "SpikeTrap", "px": [312, 412], "width": 44, "height": 44, "fieldInstances": [{ "__identifier": "phase", "__value": 0.0 }] },
+            { "__identifier": "SpikeTrap", "px": [648, 212], "width": 44, "height": 44, "fieldInstances": [{ "__identifier": "phase", "__value": 1.4 }] },
+            { "__identifier": "ShadowSpring", "px": [118, 312], "width": 48, "height": 32, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [144, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [480, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [816, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [144, 515], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [816, 515], "width": 16, "height": 16, "fieldInstances": [] }
+          ]
+        }
+      ]
+    },
+    {
+      "identifier": "Arena_2_BrokenGallery",
+      "iid": "b0100002-2b10-11ef-9c42-09a45f002001",
+      "uid": 31,
+      "worldX": 1020,
+      "worldY": 0,
+      "worldDepth": 0,
+      "pxWid": 960,
+      "pxHei": 624,
+      "__bgColor": "#141222",
+      "fieldInstances": [
+        { "__identifier": "title", "__value": "断柱回廊", "__type": "String" },
+        { "__identifier": "desc", "__value": "横穿柱间走廊，绕柱避冲锋；首领冲锋后可反击，西北角设治愈泉。", "__type": "String" },
+        { "__identifier": "formation", "__value": "gallery", "__type": "String" },
+        { "__identifier": "biome", "__value": "gallery", "__type": "String" }
+      ],
+      "layerInstances": [
+        {
+          "__identifier": "Entities",
+          "__type": "Entities",
+          "__cWid": 40,
+          "__cHei": 26,
+          "__gridSize": 24,
+          "entityInstances": [
+            { "__identifier": "Pillar", "px": [288, 186], "width": 72, "height": 76, "fieldInstances": [] },
+            { "__identifier": "Pillar", "px": [288, 354], "width": 72, "height": 76, "fieldInstances": [] },
+            { "__identifier": "Pillar", "px": [600, 186], "width": 72, "height": 76, "fieldInstances": [] },
+            { "__identifier": "Pillar", "px": [600, 354], "width": 72, "height": 76, "fieldInstances": [] },
+            { "__identifier": "ExplosiveBarrel", "px": [174, 308], "width": 28, "height": 28, "fieldInstances": [] },
+            { "__identifier": "ExplosiveBarrel", "px": [786, 308], "width": 28, "height": 28, "fieldInstances": [] },
+            { "__identifier": "SpikeTrap", "px": [408, 152], "width": 44, "height": 44, "fieldInstances": [{ "__identifier": "phase", "__value": 0.0 }] },
+            { "__identifier": "SpikeTrap", "px": [552, 464], "width": 44, "height": 44, "fieldInstances": [{ "__identifier": "phase", "__value": 1.4 }] },
+            { "__identifier": "ShadowSpring", "px": [148, 168], "width": 48, "height": 32, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [144, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [480, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [816, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [144, 515], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [816, 515], "width": 16, "height": 16, "fieldInstances": [] }
+          ]
+        }
+      ]
+    },
+    {
+      "identifier": "Arena_3_MoltenAltar",
+      "iid": "b0100003-2b10-11ef-9c42-09a45f002001",
+      "uid": 32,
+      "worldX": 0,
+      "worldY": 700,
+      "worldDepth": 0,
+      "pxWid": 960,
+      "pxHei": 624,
+      "__bgColor": "#1C0E10",
+      "fieldInstances": [
+        { "__identifier": "title", "__value": "熔火祭坛", "__type": "String" },
+        { "__identifier": "desc", "__value": "玄武岩祭坛环抱中央战场，三连火药桶可触发连锁爆破清屏。", "__type": "String" },
+        { "__identifier": "formation", "__value": "ember", "__type": "String" },
+        { "__identifier": "biome", "__value": "molten", "__type": "String" }
+      ],
+      "layerInstances": [
+        {
+          "__identifier": "Entities",
+          "__type": "Entities",
+          "__cWid": 40,
+          "__cHei": 26,
+          "__gridSize": 24,
+          "entityInstances": [
+            { "__identifier": "Pillar", "px": [232, 204], "width": 56, "height": 56, "fieldInstances": [] },
+            { "__identifier": "Pillar", "px": [672, 204], "width": 56, "height": 56, "fieldInstances": [] },
+            { "__identifier": "Pillar", "px": [256, 384], "width": 52, "height": 48, "fieldInstances": [] },
+            { "__identifier": "Pillar", "px": [652, 384], "width": 52, "height": 48, "fieldInstances": [] },
+            { "__identifier": "ExplosiveBarrel", "px": [388, 236], "width": 28, "height": 28, "fieldInstances": [] },
+            { "__identifier": "ExplosiveBarrel", "px": [480, 268], "width": 28, "height": 28, "fieldInstances": [] },
+            { "__identifier": "ExplosiveBarrel", "px": [572, 236], "width": 28, "height": 28, "fieldInstances": [] },
+            { "__identifier": "SpikeTrap", "px": [356, 444], "width": 44, "height": 44, "fieldInstances": [{ "__identifier": "phase", "__value": 0.4 }] },
+            { "__identifier": "SpikeTrap", "px": [604, 444], "width": 44, "height": 44, "fieldInstances": [{ "__identifier": "phase", "__value": 2.1 }] },
+            { "__identifier": "ShadowSpring", "px": [132, 312], "width": 48, "height": 32, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [120, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [336, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [624, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [840, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [240, 515], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [720, 515], "width": 16, "height": 16, "fieldInstances": [] }
+          ]
+        }
+      ]
+    },
+    {
+      "identifier": "Arena_4_FrostHuntingGround",
+      "iid": "b0100004-2b10-11ef-9c42-09a45f002001",
+      "uid": 33,
+      "worldX": 1020,
+      "worldY": 700,
+      "worldDepth": 0,
+      "pxWid": 960,
+      "pxHei": 624,
+      "__bgColor": "#0C1422",
+      "fieldInstances": [
+        { "__identifier": "title", "__value": "冰封猎场", "__type": "String" },
+        { "__identifier": "desc", "__value": "错落寒冰方尖碑分割战线，东西双治愈泉助你高速游走拉扯。", "__type": "String" },
+        { "__identifier": "formation", "__value": "hunt", "__type": "String" },
+        { "__identifier": "biome", "__value": "frost", "__type": "String" }
+      ],
+      "layerInstances": [
+        {
+          "__identifier": "Entities",
+          "__type": "Entities",
+          "__cWid": 40,
+          "__cHei": 26,
+          "__gridSize": 24,
+          "entityInstances": [
+            { "__identifier": "Pillar", "px": [216, 196], "width": 52, "height": 64, "fieldInstances": [] },
+            { "__identifier": "Pillar", "px": [692, 196], "width": 52, "height": 64, "fieldInstances": [] },
+            { "__identifier": "Pillar", "px": [356, 296], "width": 48, "height": 48, "fieldInstances": [] },
+            { "__identifier": "Pillar", "px": [556, 296], "width": 48, "height": 48, "fieldInstances": [] },
+            { "__identifier": "ExplosiveBarrel", "px": [168, 404], "width": 28, "height": 28, "fieldInstances": [] },
+            { "__identifier": "ExplosiveBarrel", "px": [792, 404], "width": 28, "height": 28, "fieldInstances": [] },
+            { "__identifier": "SpikeTrap", "px": [304, 424], "width": 44, "height": 44, "fieldInstances": [{ "__identifier": "phase", "__value": 0.0 }] },
+            { "__identifier": "SpikeTrap", "px": [656, 424], "width": 44, "height": 44, "fieldInstances": [{ "__identifier": "phase", "__value": 1.6 }] },
+            { "__identifier": "ShadowSpring", "px": [136, 168], "width": 48, "height": 32, "fieldInstances": [] },
+            { "__identifier": "ShadowSpring", "px": [824, 168], "width": 48, "height": 32, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [144, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [480, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [816, 97], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [144, 515], "width": 16, "height": 16, "fieldInstances": [] },
+            { "__identifier": "Torch", "px": [816, 515], "width": 16, "height": 16, "fieldInstances": [] }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -16,6 +16,8 @@ local Survival=require "Survival"
 ---@field HalfArc number
 ---@field HeavyHalfArc number
 ---@field Init fun(g: table)
+---@field AddTrauma fun(g: table, amount: number)
+---@field Burst fun(g: table, x: number, y: number, count: number, c: number[], speed: number)
 ---@field Ready fun(e: table): boolean
 ---@field Death fun(g: table, e: table)
 ---@field Hit fun(g: table, e: table, crit: boolean, source?: table)
@@ -97,6 +99,7 @@ local DEFEAT_FEEDBACK={
     mage_contact={"法师近身","接近法师时留好退路，别同时站进预警圈。"},
     hunter_contact={"猎手近身","与猎手留出距离，给下一次直线预警留躲避空间。"},
     boss_contact={"首领近身","避免贴身停留，先留出移动和翻滚的空间。"},
+    spike_trap={"暗影地刺","留意地面石格橙光预警，地刺升起时绕开或用翻滚穿过；也可引诱怪物踩刺。"},
     unknown={"受到伤害","留出退路，利用翻滚躲过实际攻击后再反击。"},
 }
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
@@ -138,6 +141,12 @@ function Dungeon:Init(saved)
     self.effects={}
     self.floats={}
     self.pillars={}
+    self.barrels={}
+    self.spikes={}
+    self.springs={}
+    self.barrelsDetonated=0
+    self.springsUsed=0
+    self.springBuffTime=0
     self.equipment={}
     self.pendingLoot={}
     self.portal=false
@@ -423,6 +432,8 @@ function Dungeon:Hurt(damage,source)
             self.counterTime=SeasonPass.ActiveKey(self)=="swift_counter" and 2.8 or 2
             self.counterRecovery=3 self.counterFlash=0.35
             self.perfectDodges=self.perfectDodges+1
+            p.squash=0.24
+            Feel.AddTrauma(self,0.55)
             self:Float(p.x,p.y-52,"完美闪避 · 反击！",{121,245,206})
             self:Effect(p.x,p.y,58,"counter")
             if self.sfx and #self.sfx<24 then self.sfx[#self.sfx+1]={kind="counter",x=p.x,haptic="light"} end
@@ -433,7 +444,8 @@ function Dungeon:Hurt(damage,source)
     local amount=math.max(1,math.floor(damage-p.def))
     p.hp=math.max(0,p.hp-amount)
     self.damageTaken=(self.damageTaken or 0)+amount
-    p.invuln=0.55 p.hit=0.24
+    p.invuln=0.55 p.hit=0.24 p.squash=0.22
+    Feel.AddTrauma(self,0.42)
     self:Float(p.x,p.y-40,"-"..amount,{244,105,91})
     if self.sfx and #self.sfx<24 then self.sfx[#self.sfx+1]={kind="hurt",x=p.x,haptic="heavy"} end
     if p.hp<=0 then
@@ -632,14 +644,19 @@ function Dungeon:Cast(skill)
         local seasonMult=SeasonPass.ActiveKey(self)=="swift_counter" and 0.85 or 1
         Soul.OnDash(self,p.x,p.y)
         p.dashTime=0.17 p.dashCd=1.2*math.max(0.45,1-(p.dashHaste or 0))*seasonMult p.invuln=0.3
-        p.dashRewarded=false
+        p.dashRewarded=false p.squash=0.22
         if self.sfx and #self.sfx<24 then self.sfx[#self.sfx+1]={kind="dodge",x=p.x} end
     elseif skill=="whirl" and p.whirlCd<=0 then
-        p.whirlCd=5 p.invuln=math.max(p.invuln,0.6)
+        p.whirlCd=5 p.invuln=math.max(p.invuln,0.6) p.squash=0.20
         self:Effect(p.x,p.y,145,"whirl")
         for _,e in ipairs(self.enemies) do
             if not e.dead and distance(p,e)<145+e.r and self:WallFraction(p.x,p.y,e.x,e.y,2)>=1 then
                 self:DamageEnemy(e,p.atk*2.4,true)
+            end
+        end
+        for _,b in ipairs(self.barrels or {}) do
+            if not b.exploded and distance(p,b)<145+b.r then
+                self:DetonateBarrel(b)
             end
         end
     elseif skill=="blade" and p.bladeCd<=0 then
@@ -658,6 +675,15 @@ function Dungeon:UpdateShots(dt)
             local t=segmentHit(x,y,nx,ny,self.player,shot.r)
             if t and t<=wall then self:Hurt(shot.damage,"mage_projectile") shot.life=0 end
         else
+            for _,b in ipairs(self.barrels or {}) do
+                if not b.exploded and shot.remaining>0 then
+                    local bt=segmentHit(x,y,nx,ny,b,shot.r)
+                    if bt and bt<=wall then
+                        self:DetonateBarrel(b)
+                        shot.remaining=shot.kind=="fireball" and 0 or (shot.remaining-1)
+                    end
+                end
+            end
             for _,e in ipairs(self.enemies) do
                 if Feel.Ready(e) and not shot.hits[e] then
                     local t=segmentHit(x,y,nx,ny,e,shot.r)
@@ -891,7 +917,7 @@ function Dungeon:Step(dt,mx,my)
         p.dashTime=math.max(0,p.dashTime-dt)
         self:Move(p,p.dashX*720*dt,p.dashY*720*dt)
     else
-        local spd=p.speed*Soul.MoveSpeedMult(self)
+        local spd=p.speed*Soul.MoveSpeedMult(self)*((self.springBuffTime or 0)>0 and 1.18 or 1)
         self:Move(p,mx*spd*dt,my*spd*dt)
     end
     p.vx=(p.x-previousX)/math.max(0.001,dt) p.vy=(p.y-previousY)/math.max(0.001,dt)
@@ -949,6 +975,8 @@ function Dungeon:Step(dt,mx,my)
     end
     self:UpdateShots(dt)
     if self.state~="playing" then return end
+    self:UpdateProps(dt)
+    if self.state~="playing" then return end
     WeaponEvolutions.UpdateZones(self,dt)
     Soul.Frame(self,dt)
     if self.state~="playing" then return end
@@ -964,6 +992,104 @@ function Dungeon:Step(dt,mx,my)
     end
     Feel.Update(self,dt)
     Survival.Frame(self,dt)
+end
+
+function Dungeon:DetonateBarrel(b)
+    if not b or b.exploded then return false end
+    b.exploded=true
+    b.respawn=14.0
+    self.barrelsDetonated=(self.barrelsDetonated or 0)+1
+    local radius=118
+    local raw=(self.player and self.player.atk or 16)*3.0+(self.wave or 1)*8
+    Feel.AddTrauma(self,0.68)
+    Feel.Burst(self,b.x,b.y-8,22,{255,162,72},235)
+    self:Effect(b.x,b.y,radius,"fire")
+    self:Float(b.x,b.y-24,"火药桶引爆！",{255,196,92})
+    if self.sfx and #self.sfx<24 then
+        self.sfx[#self.sfx+1]={kind="barrel",x=b.x,haptic="medium"}
+    end
+    for _,e in ipairs(self.enemies) do
+        if Feel.Ready(e) and distance(b,e)<=radius+e.r
+            and self:WallFraction(b.x,b.y,e.x,e.y,2)>=1 then
+            e.burnTime=math.max(e.burnTime or 0,3.0)
+            e.burnDamage=math.max(e.burnDamage or 0,6)
+            self:DamageEnemy(e,raw,false,{x=b.x,y=b.y,knockback=78})
+        end
+    end
+    for _,other in ipairs(self.barrels or {}) do
+        if other~=b and not other.exploded and distance(b,other)<=radius+other.r then
+            self:DetonateBarrel(other)
+        end
+    end
+    return true
+end
+
+function Dungeon:UpdateProps(dt)
+    local p=self.player
+    self.springBuffTime=math.max(0,(self.springBuffTime or 0)-dt)
+    for _,b in ipairs(self.barrels or {}) do
+        if b.exploded then
+            b.respawn=math.max(0,(b.respawn or 0)-dt)
+            if b.respawn<=0 and (p.x-b.x)^2+(p.y-b.y)^2>64^2 then
+                b.exploded=false
+                self:Effect(b.x,b.y,28,"evolve")
+            end
+        elseif p.dashingThisFrame and distance(p,b)<=p.r+b.r+4 then
+            self:DetonateBarrel(b)
+        end
+    end
+    for _,sp in ipairs(self.springs or {}) do
+        if (sp.cooldown or 0)>0 then
+            sp.cooldown=math.max(0,sp.cooldown-dt)
+        elseif distance(sp,p)<=sp.r+p.r*0.6 then
+            sp.cooldown=18.0
+            self.springsUsed=(self.springsUsed or 0)+1
+            local healAmount=math.max(10,math.ceil(p.maxHp*0.20))
+            p.hp=math.min(p.maxHp,p.hp+healAmount)
+            p.squash=0.18
+            self.springBuffTime=4.0
+            Soul.GainXp(self,16)
+            Feel.Burst(self,sp.x,sp.y-6,16,{96,242,214},175)
+            self:Effect(sp.x,sp.y,56,"heal")
+            self:Float(p.x,p.y-34,"治愈涌泉 +"..healAmount.." · 疾影4s",{118,248,216})
+            if self.sfx and #self.sfx<24 then
+                self.sfx[#self.sfx+1]={kind="spring",x=sp.x,haptic="light"}
+            end
+        end
+    end
+    for _,s in ipairs(self.spikes or {}) do
+        s.timer=((s.timer or 0)+dt)%4.7
+        local prevState=s.state
+        if s.timer<3.0 then
+            s.state="down"
+        elseif s.timer<3.85 then
+            s.state="warn"
+        else
+            s.state="up"
+        end
+        if prevState~="up" and s.state=="up" then
+            s.enemyHitCd={}
+        end
+        if s.state=="up" then
+            local cds=s.enemyHitCd or {}
+            s.enemyHitCd=cds
+            for enemy,cd in pairs(cds) do
+                if cd<=dt or enemy.dead then cds[enemy]=nil else cds[enemy]=cd-dt end
+            end
+            local trapDmg=20+(self.wave or 1)*6
+            for _,e in ipairs(self.enemies) do
+                if Feel.Ready(e) and not cds[e] and distance(s,e)<=s.r+e.r*0.45 then
+                    cds[e]=0.55
+                    if e.kind~="boss" then e.stagger=math.max(e.stagger or 0,0.16) end
+                    self:DamageEnemy(e,trapDmg,false,{x=s.x,y=s.y,knockback=28})
+                end
+            end
+            if distance(s,p)<=s.r then
+                self:Hurt(8+(self.wave or 1),"spike_trap")
+                if self.state~="playing" then return end
+            end
+        end
+    end
 end
 
 return Dungeon

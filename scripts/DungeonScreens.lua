@@ -58,8 +58,12 @@ function Screens.Title(hud)
     local g=hud.game
     local compact=UI.GetWidth()<760
     local unlocks=g:Unlocks(DungeonApp and DungeonApp.testing or false)
+    local keyArtWindow=UI.Panel{id="title-keyart-window",width="100%",height=compact and 92 or 128,
+        backgroundColor={6,8,16,38},borderColor=C.gold,borderWidth=2,padding=8,justifyContent="flex-end",
+        children={UI.Panel{width="100%",padding=4,backgroundColor={11,13,22,186},
+            children={T.Label("◆ 暗影深渊 · 灵魂觉醒 · 四大秘境 ◆",11,C.gold,"center")}}}}
     ---@type Widget[]
-    local intro={T.Label("S H A D O W   /   S U R V I V O R S",10,C.gold),
+    local intro={keyArtWindow,T.Label("S H A D O W   /   S U R V I V O R S",10,C.gold),
         T.Label("暗影幸存者",compact and 30 or 34,C.paper),T.Rule(C.gold),
         T.Label("带着你的武器，\n签下最后一份生存契约。",15,C.muted),
         T.Row({T.Badge("8 波生存"),T.Badge("6 武器槽"),T.Badge("主动闯关")},{flexWrap="wrap"}),
@@ -67,8 +71,8 @@ function Screens.Title(hud)
         T.Label("最高第 "..g.save.bestWave.." 波  ·  胜利 "..g.save.clears.." 局"
             ..((g.save.journal.bestEndlessWave or 0)>8 and ("  ·  深渊 "..g.save.journal.bestEndlessWave.." 波") or ""),12,C.gold)}
     if compact then
-        table.remove(intro,4)
-        table.remove(intro,1) -- The fixed header already carries the English kicker.
+        table.remove(intro,5)
+        table.remove(intro,2) -- The fixed header already carries the English kicker.
     end
     if unlocks.arenasAndThemes then
         intro[#intro+1]=T.Button("场景 · "..Dungeon.Arenas[g.arena].name.."  [切换]",function()

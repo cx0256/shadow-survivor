@@ -183,6 +183,8 @@ function HUD:BuildModal()
         return
     end
     self.modal:Show()
+    local isTitleBackdrop=(g.state=="title" or g.state=="daily" or g.state=="journal")
+    self.modal:SetStyle({backgroundColor=isTitleBackdrop and {6,8,16,112} or {6,10,16,226}})
     local body,footer={},{}
     local title,subtitle,kicker="","",""
     if g.state=="title" then
@@ -231,7 +233,7 @@ function HUD:BuildModal()
     ---@type Widget[]
     local children={header,T.Rule(C.gold)}
     local scroll=UI.ScrollView{id="menu-scroll",width="100%",flexGrow=1,flexBasis=0,minHeight=0,
-        scrollY=true,scrollX=false,showScrollbar=true,backgroundColor=C.ink,
+        scrollY=true,scrollX=false,showScrollbar=true,backgroundColor=isTitleBackdrop and {11,13,22,162} or C.ink,
         children={UI.Panel{width="100%",padding=shortLandscape and 8 or 12,gap=12,children=body}}}
     self.menuScroll=scroll
     children[#children+1]=scroll
@@ -256,7 +258,7 @@ function HUD:BuildModal()
     local menuHeight=UI.GetHeight()>UI.GetWidth() and (UI.GetHeight()-32) or math.min(760,UI.GetHeight()-32)
     self.frame=T.Panel(children,{id="menu-frame",width=math.min(1120,UI.GetWidth()-32),height=menuHeight,
         maxWidth="100%",maxHeight="100%",padding=shortLandscape and 8 or UI.GetWidth()<600 and 12 or 20,
-        gap=shortLandscape and 6 or 10,borderColor=C.gold,backgroundColor=C.panel})
+        gap=shortLandscape and 6 or 10,borderColor=C.gold,backgroundColor=isTitleBackdrop and {18,22,36,192} or C.panel})
     if (g.state=="shop" or g.state=="revive") and g:ShopLocked() then
         local function disableActions(widget)
             if type(widget.props.onClick)=="function" then widget:SetDisabled(true) end

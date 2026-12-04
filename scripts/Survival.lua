@@ -194,7 +194,24 @@ function Survival.BeginWave(g)
     g.state="playing"
     g.enemies={} g.shots={} g.hazards={} g.drops={} g.effects={} g.floats={}
     g.melee={} g.particles={} g.emberZones={} g.clones={} g.lightnings={} g.orbitHitCd={}
-    g.combo=0 g.comboTime=0 g.comboMilestone=0 g.comboBladeMilestone=0 g.streakSpeedTime=0 g.shake=0 g.hitPulse=0
+    g.barrels={} g.spikes={} g.springs={} g.springBuffTime=0
+    local arenaDef=Survival.Arenas[g.arena] or Survival.Arenas[1]
+    if g.wave>=2 and arenaDef.barrels then
+        for _,b in ipairs(arenaDef.barrels) do
+            g.barrels[#g.barrels+1]={x=b.x,y=b.y,r=b.r or 14,exploded=false,respawn=0}
+        end
+    end
+    if g.wave>=3 and arenaDef.spikes then
+        for _,s in ipairs(arenaDef.spikes) do
+            g.spikes[#g.spikes+1]={x=s.x,y=s.y,r=s.r or 22,timer=s.phase or 0,state="down",enemyHitCd={}}
+        end
+    end
+    if g.wave>=3 and arenaDef.springs then
+        for _,sp in ipairs(arenaDef.springs) do
+            g.springs[#g.springs+1]={x=sp.x,y=sp.y,r=sp.r or 24,cooldown=0}
+        end
+    end
+    g.combo=0 g.comboTime=0 g.comboMilestone=0 g.comboBladeMilestone=0 g.streakSpeedTime=0 g.shake=0 g.trauma=0 g.hitPulse=0
     g.counterTime=0 g.counterRecovery=0 g.counterFlash=0
     g.player.dashTime=0 g.player.dashingThisFrame=false g.player.dashRewarded=false
     for _,w in ipairs(g.loadout) do w.swing=false end
@@ -276,6 +293,9 @@ function Survival.Stats(g,w,definitions,loadout)
         stats.sniper=true
     end
     Soul.ModifyWeaponStats(g,w,stats)
+    if (g.springBuffTime or 0)>0 then
+        stats.cooldown=stats.cooldown/1.18
+    end
     return stats
 end
 
@@ -404,6 +424,7 @@ function Survival.EndWave(g)
     Analytics.Track(g,"wave_complete",{wave=g.wave,hp_pct=math.floor(g.player.hp/math.max(1,g.player.maxHp)*100),
         exited_early=(g.trial and g.trial.exit and g.trial.exit.used)==true,gold=g.gold})
     g.enemies={} g.shots={} g.hazards={} g.drops={} g.melee={} g.particles={} g.emberZones={}
+    g.barrels={} g.spikes={} g.springs={} g.springBuffTime=0
     g.echoes={}
     for _,w in ipairs(g.loadout) do w.swing=false end
     if g.wave>=g.waveMax then g:Finish(true) return end
