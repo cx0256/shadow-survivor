@@ -1,25 +1,43 @@
-# 暗影幸存者（Shadow Survivors）— Game Design Document (GDD)
+# 《暗影扫雷者》 (Shadow Sweeper) — 游戏设计文档 (GDD v4.0)
 
-**Engine & Targets:** TapTap Maker (UrhoX Lua + NanoVG + PixelForge UI) & WeChat Minigame (HTML5 Canvas)  
-**Genre:** 短局高密度动作生存肉鸽（8 波主线契约 + 无尽暗影深渊，单局 5–8 分钟）
+> 本作基于经典 Roguelike × 扫雷地牢架构（对标 RogueSweeper / Minato 玩法循环、零猜棋盘求解、事件/过滤器钩子架构、多心伤害链、多房间地牢与 6 职业 BD 构筑）全面重构，代码、像素美术、音频与中文叙事 100% 原创实现于 TapTap Maker (UrhoX Lua 5.4)。
 
-## 1. 核心支柱（Core Pillars）
-1. **走位即输出（Counterplay Over Kiting）**：拒绝无脑站桩割草——看清红线预警翻滚穿过实际攻击触发 `×1.8+` 完美反击，引诱怪群踩中地刺或引爆余烬火药桶，抓住首领冲锋硬直打出 `×1.35` 破甲爆发。
-2. **双轨高速成型（Dual-Track Build Escalation）**：**战中**拾取灵魂结晶升级释放震波、波间免费 3 选 1 觉醒 9 大机制型赐福；**商店**通过 6 槽同阶合成、18 件代价型遗物与夺宝锻造券解锁三系 6 路线进化核心（第 7+ 波解封双核共鸣）。
-3. **可读的暗黑像素混乱（Readable Pixel Chaos）**：采用 PixelForge 硬边像素界面与多层着色精灵图集，地面机关处于最底层、敌方蓄力预警高饱和置顶，确保同屏 64 怪时威胁一目了然。
+## 1. 核心玩法循环 (Core Loop)
+- **目标**：率领 6 位职业探索者之一深入 4 层暗影地牢（**暗影洞窟 → 虚空裂隙 → 熔岩地幔 → 深渊核心**，通关后可继续 **无尽模式 Floor 5+**），逐房解开**零猜解 (No-Guess)** 扫雷棋盘、收集金币与遗物/消耗品/祝福/神器，击败每层**守卫者 (Guardian)** 晋级，最终击破第 4 层深渊核心赢得胜利与奖杯！
+- **单局循环**：
+  1. **地牢地图 (`OpenMap`)**：9×9（动态扩至 11×11）网格房间图，中心为起点 `S`，向外递进生成 `1 / 2 / 3` 阶战斗房、**守卫者 Boss 房 (`D`)**、**挑战房 (`C`)**、**商店 (`Shop`)**、**血之契约店 (`BloodShop`)**、**暗影祭坛 (`Altar`)**、**篝火 (`Bonfire`)**、**铁匠铺 (`Blacksmith`)**、**地窖 (`Crypt`)**、**金库 (`Vault`)**、**宝箱/拟态怪 (`Chest`)** 及隐藏**天使恩典 (`AngelGrace`)**。完成任意房间即解锁上下左右 4 邻格。
+  2. **扫雷棋盘 (`SweeperBoard`)**：
+     - 难度函数 `k = StageDifficulty(tier) + 2*(EffectiveFloor - 1)`：
+       - 尺寸：`W = min(2*floor(k/2)+9, 30)`，`H = min(2*floor((k-1)/2)+7, 24)`
+       - 雷率：`Density = round(23 * ln(k) / ln(36) + 7)%`
+       - 雷数：`Mines = max(1, round(W*H*Density/100) + MinesOnBoard_mod)`
+     - **零猜求解器 (`SweeperSolver`)**：约束传播 + 子集约简 + 有限连通分量枚举（`maxComponent=20`），自动置换无解雷位消除猜测，并计算精确 `3BV` 校验棋盘非退化。
+     - **首击必安全 (`FirstClickSafe`)**：首次翻开若命中地雷（或持有「鹰眼」需清空 3×3 安全区），即时迁雷并重算数字。
+     - **三动词操作**：`Reveal`（翻开）、`Flag`（插旗，支持多权重重雷循环）、`Chord`（和弦翻开周围未标格），均接入 `NormalClick / FlagClick / ChordClick` 可编程点击次数钩子。移动端提供底部「翻开 / 插旗」一键切换 + 单指拖拽平移棋盘 + 缩放按钮。
+     - **金币格 (`GoldCells`)**：首次翻出数字时惰性生成于未翻开且数字 ≥ 1 的格子（普通房 1 枚，特殊/挑战房 3 枚）。
+     - **4 项结算奖励**：**效率 (Efficiency, 1~3G)**、**速度 (Speed, 1~3G)**、**无伤 (NoDamage, 3G)**、**无旗 (NoFlags, 3G)**。挑战房金币先托管于 `ChallengeGold`，达成对应挑战条件方全额结算。
 
-## 2. MDA 框架映射（Mechanics → Dynamics → Aesthetics）
-- **Mechanics（原子规则）**：自动索敌三系武器（铁剑扇斩 / 长弓穿透 / 法杖爆燃）、自由摇杆移动 + 无敌帧翻滚反击 + 狂热引燃（重置翻滚 + 380px 全屏磁吸 + 自动剑气）、单数波追宝 / 双数波守圈裂隙 + 提前撤离或迎战护卫、LDtk 四大主题秘境（开阔地牢 / 断柱回廊 / 熔火祭坛 / 冰封猎场）与三类场景机关（余烬火药桶 + 周期暗影地刺 + 暗影治愈泉）。
-- **Dynamics（运行时涌现博弈）**：贪恋材料留场刷灵魂经验 vs. 残血进撤离圈保命；保留存款吃每波最高 `+8/+12` 利息 vs. 刷新商店追 II 阶核心配件；拉扯怪潮聚集在火药桶旁一击清屏。
-- **Aesthetics（目标情绪曲线）**：前 15 秒一刀秒骷髅 + 升至 LV.2 的**爽快掌控感** → 第 4–7 波三词缀精英与禁药赌注的**紧绷博弈感** → 第 8 波二阶段狂暴首领与双核神装成型的**史诗逆转感**。
+## 2. 多心伤害链与爆炸系统
+- **生命与护盾类型**：红心 (`Hearts/MaxHearts`)、蓝魂心 (`BlueHearts`)、黄金心 (`GoldenHearts`，破损扣 `15 - gold_tooth*5` 金币)、暗影诅咒心 (`BlackHearts`，破损附加随机诅咒)、护盾 (`Shields/MaxShields`，破损化为 `BrokenShields` 需在铁匠铺修复)。
+- **固定吸收顺序**：**护盾 → 暗影心 → 黄金心 → 蓝魂心 → 红心**。仅当全部心之和 ≤ 0 时阵亡（持有祝福「摆渡人之币」可消耗免死并恢复 1 心）。
+- **连锁爆炸**：踩雷触发延迟扩散（切比雪夫距离 × `0.2s`），基础范围 `MinesRange = 1`；「蔓延厄运」诅咒使范围 +1 并递归引爆。
 
-## 3. 核心特性索引（Feature Index）
+## 3. 6 大职业与完整构筑体系 (`SweeperItems`)
+- **先知 (Oracle)**：3 红心 | 神器「水晶球」(排雷/探测安全格) | 特性「预见」(开局标记 3 个安全格) | 初始遗物「鹰眼」「洞察眼镜」（默认解锁）
+- **赌徒 (Gambler)**：2 红心 | 神器「恶魔骰子」(重随当前房间/奖励与商店联动) | 特性「批发」(商店买走后立即补货) | 初始遗物「鹰眼」「洞察眼镜」（累计商店刷新 ≥ 8 次解锁）
+- **哨兵 (Sentinel)**：0 红 1 蓝 3 护盾 | 神器「金属探测器」(定位并安全标记地雷) | 初始遗物「鹰眼」（单局累计护盾 ≥ 3 解锁）
+- **死神 (Reaper)**：0 红 3 蓝心 | 神器「死神镰刀」(大范围清雷并收割灵魂) | 初始遗物「鹰眼」（单局蓝魂心 ≥ 9 解锁）
+- **老兵 (Veteran)**：1 红心 | 神器「裂地钻头」(穿透式翻开整行/列或 3×3 区域)（通关 ≥ 3 次解锁）
+- **异端 (Heretic)**：1 红 2 暗影心 | 神器「秘法权杖」(随机施放强力道具效果并汲取诅咒)（累计破损暗影心 ≥ 5 解锁）
+- **道具池与钩子引擎**：完整覆盖 **7 件神器**、**35 种消耗品**、**39 件遗物**、**6 种真实生效的诅咒**（含「崩解地面」「疯狂符文」「黑暗帷幕」「致盲封印」「蔓延厄运」「扭曲地形」）、**7 种事件驱动祝福**、**奖杯权重调优 (`-3..+3`)** 与 **29 项成就**。
 
-| Feature | Status | 代码单一事实源 |
-| --- | --- | --- |
-| 三系自动武器、翻滚反击与精英三词缀 / 二阶段首领 | implemented | [Dungeon.lua](../scripts/Dungeon.lua) |
-| 战中灵魂升级震波、9 大流派赐福三选一与暗影圣坛潜能 | implemented | [SoulBlessings.lua](../scripts/SoulBlessings.lua) |
-| 三系 6 路线配方进化与第 7+ 波双核共鸣 | implemented | [WeaponEvolutions.lua](../scripts/WeaponEvolutions.lua) |
-| LDtk 四大主题秘境与三类空间机关（火药桶 / 地刺 / 治愈泉） | implemented | [LevelData.lua](../scripts/LevelData.lua) |
-| Trauma² 震屏、分级顿帧、挤压拉伸与 20 项 jsfxr 声景 | implemented | [CombatFeel.lua](../scripts/CombatFeel.lua) |
-| PixelForge 像素街机 UI、主视觉与 44 帧 PNG 精灵图集直绘 | implemented | [AtlasManifest.lua](../scripts/AtlasManifest.lua) |
+## 4. 模块架构 (`scripts/`)
+- `SweeperRNG.lua`: 确定性 Murmur3 种子哈希 + Mulberry32 伪随机数流。
+- `SweeperSolver.lua`: 零猜约束传播、子集约简、分量枚举、3BV 与 `EliminateGuesses`。
+- `SweeperBoard.lua`: 棋盘生成、地形/崩解/疯狂符文、首击安全、Reveal/Flag/Chord、连锁爆炸与 4 项奖励。
+- `SweeperItems.lua`: 全道具/职业/诅咒/祝福/成就数据目录 + `ApplyFilter` / `EmitEvent` 钩子引擎 + 奖杯加权抽池。
+- `SweeperMap.lua`: 9×9~11×11 `OpenMap` 房间生成、特殊房配置、4 邻解锁与跨层推进。
+- `SweeperSession.lua`: 完整局内状态机、多心伤害链、全部特殊房间交互、中断自动存档与档案统计。
+- `SweeperView.lua`: NanoVG 像素棋盘/地牢地图渲染、平移缩放摄像机、爆炸波纹/Trauma² 震屏、黑暗帷幕聚光与行列雷数计数镜。
+- `SweeperUI.lua`: PixelForge 响应式 HUD、手机底部操作栏（翻开/插旗切换、神器、缩放）与全套房间/商店/图鉴/教程弹窗。
+- `SweeperAudio.lua`: 18 轨原创 `jsfxr` 复古芯片音效与地牢循环 BGM + 移动端震动反馈。

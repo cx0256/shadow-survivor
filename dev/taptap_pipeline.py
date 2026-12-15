@@ -166,27 +166,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
         return 1
 
     suites = [
-        ("qa/Iteration.lua", 390, 844),
-        ("qa/Iteration.lua", 568, 320),
-        ("qa/Iteration.lua", 1920, 1080),
-        ("qa/RewardAdRules.lua", 390, 844),
-        ("qa/AnalyticsRules.lua", 390, 844),
-        ("qa/Phase2Rules.lua", 390, 844),
-        ("qa/Phase3Rules.lua", 390, 844),
-        ("qa/Phase4Rules.lua", 390, 844),
+        ("qa/SweeperCoreRules.lua", 390, 844),
+        ("qa/SweeperSystemsRules.lua", 390, 844),
+        ("qa/SweeperUIRules.lua", 390, 844),
+        ("qa/SweeperUIRules.lua", 568, 320),
+        ("qa/SweeperUIRules.lua", 1920, 1080),
     ]
-    refactor_suite = PROJECT_ROOT / "scripts" / "qa" / "Refactor2Rules.lua"
-    if refactor_suite.is_file():
-        suites.extend([
-            ("qa/Refactor2Rules.lua", 390, 844),
-            ("qa/Refactor2Rules.lua", 1920, 1080),
-        ])
-    pipeline3_suite = PROJECT_ROOT / "scripts" / "qa" / "Pipeline3Rules.lua"
-    if pipeline3_suite.is_file():
-        suites.extend([
-            ("qa/Pipeline3Rules.lua", 390, 844),
-            ("qa/Pipeline3Rules.lua", 1920, 1080),
-        ])
     if args.quick:
         suites = [s for s in suites if s[1] == 390]
 
