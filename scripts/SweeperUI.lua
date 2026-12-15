@@ -370,12 +370,53 @@ function HUD:BuildPlayHUD()
             children = { T.Label(tItem.text, 12, tItem.color or T.C.gold, "center") },
         }
     end
+    -- Interactive canvas hit area strictly between topBar and bottomBar:
+    -- Uses urhox-libs/UI's native unified Mouse+Touch PointerEvent coordinates (100% identical to UI.Button on Android/iOS!)
+    local function uiToCanvas(ex, ey)
+        local uw, uh = UI.GetWidth(), UI.GetHeight()
+        local vw, vh = View.GetViewport()
+        if uw and uw > 0 and uh and uh > 0 then
+            return ex * (vw / uw), ey * (vh / uh)
+        end
+        return ex, ey
+    end
+    local function mapBtn(b)
+        if b == 2 then return MOUSEB_RIGHT
+        elseif b == 1 then return MOUSEB_MIDDLE
+        end
+        return MOUSEB_LEFT
+    end
+
     local centerSpacer = UI.Panel{
+        id = "canvas_hit_area",
         width = "100%",
         flexGrow = 1, flexBasis = 0,
         alignItems = "center", justifyContent = "flex-start",
         paddingTop = 6, gap = 4,
-        pointerEvents = "none",
+        pointerEvents = self.relicDrawerOpen and "none" or "auto",
+        onPointerDown = function(event, _widget)
+            if not DungeonApp or not DungeonApp.Press then return end
+            local sx, sy = uiToCanvas(event.x or 0, event.y or 0)
+            DungeonApp.Press(sx, sy, mapBtn(event.button))
+        end,
+        onPointerMove = function(event, _widget)
+            if not DungeonApp or not DungeonApp.Move then return end
+            local sx, sy = uiToCanvas(event.x or 0, event.y or 0)
+            DungeonApp.Move(sx, sy, 0.016)
+        end,
+        onPointerUp = function(event, _widget)
+            if not DungeonApp or not DungeonApp.Release then return end
+            local sx, sy = uiToCanvas(event.x or 0, event.y or 0)
+            DungeonApp.Release(sx, sy, mapBtn(event.button))
+        end,
+        onPointerCancel = function(_event, _widget)
+            if DungeonApp and DungeonApp.CancelPointer then DungeonApp.CancelPointer() end
+        end,
+        onPinchMove = function(event, _widget)
+            if DungeonApp and DungeonApp.Pinch then
+                DungeonApp.Pinch(event.scale or 1, event.deltaX or 0, event.deltaY or 0)
+            end
+        end,
         children = toastNodes,
     }
 

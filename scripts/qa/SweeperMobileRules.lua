@@ -171,6 +171,38 @@ DungeonApp.onReady = function()
         end
 
         s:StartRun("oracle", "SHOP_WALK_PASS")
+        hud:Update()
+        View.UpdateCamera(0.1, s)
+        -- Verify landscape OpenMap fits cleanly inside playable safe bounds (zero clipping behind HUD!)
+        local mMap = View.MapMetrics(s)
+        local sNow = View.GetSafeRect()
+        if sNow.landscapePhone then
+            check(mMap.oy >= sNow.y - 4 and (mMap.oy + mMap.mh) <= (sNow.y + sNow.h + 4),
+                string.format("Landscape OpenMap fits 100%% inside safe height (oy=%.1f..%.1f vs safe=%.1f..%.1f)",
+                    mMap.oy, mMap.oy + mMap.mh, sNow.y, sNow.y + sNow.h))
+        end
+
+        -- Verify native UI canvas_hit_area onPointerDown/onPointerUp enters an unlocked combat room!
+        local hitArea = hud.root:FindById("canvas_hit_area")
+        check(hitArea ~= nil and type(hitArea.props.onPointerDown) == "function", "Map screen mounts native UI canvas_hit_area pointer panel")
+        local combatRoom = nil
+        for _, r in ipairs(s.map.roomList) do
+            if r.state == "unlocked" and r.type == "normal" then combatRoom = r break end
+        end
+        check(combatRoom ~= nil, "Floor 1 has immediately clickable unlocked combat room")
+        if combatRoom and hitArea then
+            local UI = require "urhox-libs/UI"
+            local rx = mMap.ox + (combatRoom.x - mMap.minX + 0.5) * mMap.step
+            local ry = mMap.oy + (combatRoom.y - mMap.minY + 0.5) * mMap.step
+            local vw, vh = View.GetViewport()
+            local ux = rx * (UI.GetWidth() / vw)
+            local uy = ry * (UI.GetHeight() / vh)
+            hitArea.props.onPointerDown({ x = ux, y = uy, button = 0 }, hitArea)
+            hitArea.props.onPointerUp({ x = ux, y = uy, button = 0 }, hitArea)
+            check(s.state == "board" and s.board ~= nil, "Native UI PointerEvent tap on unlocked combat room enters Minesweeper board!")
+        end
+
+        s:StartRun("oracle", "SHOP_WALK_PASS_2")
         local shopRoom = nil
         for _, r in ipairs(s.map.roomList) do
             if r.type == "shop" then shopRoom = r break end

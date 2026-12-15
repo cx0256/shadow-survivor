@@ -184,8 +184,8 @@ function View.ClampCamera(session)
         local minX, maxX, minY, maxY = session.map:Bounds()
         local cols = math.max(3, maxX - minX + 1)
         local rows = math.max(3, maxY - minY + 1)
-        local minStep = safe.touch and 58 or 48
-        local baseStep = math.max(minStep, math.min(82, math.min((safe.w - 24) / cols, (safe.h - 24) / rows)))
+        local minStep = safe.landscapePhone and 40 or (safe.touch and 50 or 48)
+        local baseStep = math.max(minStep, math.min(82, math.min((safe.w - 16) / cols, (safe.h - 12) / rows)))
         local step = baseStep * cam.targetZoom
         local mw, mh = cols * step, rows * step
         local margin = step * 0.9
@@ -262,7 +262,7 @@ function View.PickBoardCell(session, sx, sy)
     return b:Index(gx, gy)
 end
 
--- Compute OpenMap tile metrics inside safe rect (comfortable >= 58px room targets on phones)
+-- Compute OpenMap tile metrics inside safe rect (fits full 4-row dungeon cleanly on landscape phones!)
 function View.MapMetrics(session)
     local mp = session.map
     if not mp then return nil end
@@ -270,8 +270,8 @@ function View.MapMetrics(session)
     local minX, maxX, minY, maxY = mp:Bounds()
     local cols = math.max(3, maxX - minX + 1)
     local rows = math.max(3, maxY - minY + 1)
-    local minStep = safe.touch and 58 or 48
-    local baseStep = math.min((safe.w - 24) / cols, (safe.h - 24) / rows)
+    local minStep = safe.landscapePhone and 40 or (safe.touch and 50 or 48)
+    local baseStep = math.min((safe.w - 16) / cols, (safe.h - 12) / rows)
     baseStep = math.max(minStep, math.min(82, baseStep))
     local step = baseStep * cam.zoom
     local mw = cols * step
@@ -355,6 +355,9 @@ local function drawOpenMap(vg, session)
     if not mp then return end
     local m = View.MapMetrics(session)
     if not m then return end
+    local safe = m.safe
+    nvgSave(vg)
+    nvgScissor(vg, safe.x, safe.y, safe.w, safe.h)
     local step = m.step
     local pad = math.max(4, math.floor(step * 0.11))
     local box = step - pad * 2
@@ -470,22 +473,7 @@ local function drawOpenMap(vg, session)
             nvgFill(vg)
         end
     end
-
-    -- Overflow scroll edge indicators for large maps on small phones
-    local safe = m.safe
-    local indCol = nvgRGBA(236, 192, 98, 145)
-    if m.ox < safe.x - 4 then
-        nvgBeginPath(vg) nvgRect(vg, safe.x, safe.cy - 22, 4, 44) nvgFillColor(vg, indCol) nvgFill(vg)
-    end
-    if m.ox + m.mw > safe.x + safe.w + 4 then
-        nvgBeginPath(vg) nvgRect(vg, safe.x + safe.w - 4, safe.cy - 22, 4, 44) nvgFillColor(vg, indCol) nvgFill(vg)
-    end
-    if m.oy < safe.y - 4 then
-        nvgBeginPath(vg) nvgRect(vg, safe.cx - 22, safe.y, 44, 4) nvgFillColor(vg, indCol) nvgFill(vg)
-    end
-    if m.oy + m.mh > safe.y + safe.h + 4 then
-        nvgBeginPath(vg) nvgRect(vg, safe.cx - 22, safe.y + safe.h - 4, 44, 4) nvgFillColor(vg, indCol) nvgFill(vg)
-    end
+    nvgRestore(vg)
 end
 
 local function drawBoard(vg, session)
@@ -493,6 +481,9 @@ local function drawBoard(vg, session)
     if not b then return end
     local m = View.BoardMetrics(session)
     if not m then return end
+    local safe = m.safe
+    nvgSave(vg)
+    nvgScissor(vg, safe.x, safe.y, safe.w, safe.h)
     local tile = m.tile
     local ox, oy = m.ox, m.oy
 
@@ -684,22 +675,6 @@ local function drawBoard(vg, session)
         end
     end
 
-    -- Off-screen board scroll edge indicators (critical for large Floor 3-4 boards on phones)
-    local safe = m.safe
-    local edgeCol = nvgRGBA(236, 192, 98, 155)
-    if ox < safe.x - 4 then
-        nvgBeginPath(vg) nvgRect(vg, safe.x, safe.cy - 24, 4, 48) nvgFillColor(vg, edgeCol) nvgFill(vg)
-    end
-    if ox + m.bw > safe.x + safe.w + 4 then
-        nvgBeginPath(vg) nvgRect(vg, safe.x + safe.w - 4, safe.cy - 24, 4, 48) nvgFillColor(vg, edgeCol) nvgFill(vg)
-    end
-    if oy < safe.y - 4 then
-        nvgBeginPath(vg) nvgRect(vg, safe.cx - 24, safe.y, 48, 4) nvgFillColor(vg, edgeCol) nvgFill(vg)
-    end
-    if oy + m.bh > safe.y + safe.h + 4 then
-        nvgBeginPath(vg) nvgRect(vg, safe.cx - 24, safe.y + safe.h - 4, 48, 4) nvgFillColor(vg, edgeCol) nvgFill(vg)
-    end
-
     -- Floating popups (+3G, -1HP)
     for _, pop in ipairs(session.popups or {}) do
         local px = ox + (pop.cx - 0.5) * tile
@@ -713,6 +688,7 @@ local function drawBoard(vg, session)
         nvgFillColor(vg, rgba(pop.color, alpha))
         nvgText(vg, px, py, pop.text, nil)
     end
+    nvgRestore(vg)
 end
 
 function View.Draw(vg, session)

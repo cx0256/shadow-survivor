@@ -52,9 +52,11 @@ end
 
 function Map.Generate(floorIdx, effectiveFloor, rng, opts)
     opts = opts or {}
-    local gridSize = floorIdx >= 5 and 11 or 9
-    local center = math.ceil(gridSize / 2)
-    local targetRooms = math.min(26, effectiveFloor + 6 + rng:Int(1, 4))
+    local gridW = floorIdx >= 5 and 11 or 9
+    local gridH = floorIdx >= 5 and 5 or 4
+    local centerX = math.ceil(gridW / 2)
+    local centerY = math.ceil(gridH / 2)
+    local targetRooms = math.min(20, effectiveFloor + 6 + rng:Int(1, 3))
 
     local rooms = {}
     local roomList = {}
@@ -87,16 +89,16 @@ function Map.Generate(floorIdx, effectiveFloor, rng, opts)
         return r
     end
 
-    -- Start room at center
-    local startRoom = addRoom(center, center, "S", "start", 1)
+    -- Start room at center of landscape-friendly dungeon grid (max 4 rows tall on Floors 1..4!)
+    local startRoom = addRoom(centerX, centerY, "S", "start", 1)
     startRoom.state = "cleared"
     startRoom.visited = true
 
     -- Helper to list empty grid slots adjacent to allowed tierTags and optionally excluded from forbidden tierTags
     local function findCandidates(allowedAdj, forbidAdj)
         local list = {}
-        for y = 1, gridSize do
-            for x = 1, gridSize do
+        for y = 1, gridH do
+            for x = 1, gridW do
                 if not rooms[keyOf(x, y)] then
                     if isAdjacentToTier(rooms, x, y, allowedAdj) then
                         if (not forbidAdj) or (not isAdjacentToTier(rooms, x, y, forbidAdj)) then
@@ -151,8 +153,8 @@ function Map.Generate(floorIdx, effectiveFloor, rng, opts)
 
     -- Assign Guardian (Boss) to the farthest Tier 3 room from Start
     table.sort(tier3Rooms, function(a, b)
-        local da = math.abs(a.x - center) + math.abs(a.y - center)
-        local db = math.abs(b.x - center) + math.abs(b.y - center)
+        local da = math.abs(a.x - centerX) + math.abs(a.y - centerY)
+        local db = math.abs(b.x - centerX) + math.abs(b.y - centerY)
         return da > db
     end)
     local bossRoom = tier3Rooms[1]
@@ -161,7 +163,7 @@ function Map.Generate(floorIdx, effectiveFloor, rng, opts)
 
     -- Protect at least 2 directly adjacent Start neighbors as playable Tier-1 combat rooms
     -- so Floor 1 NEVER soft-locks with only Shop/Chest/Bonfire around Start!
-    local startAdj = getNeighbors(rooms, center, center)
+    local startAdj = getNeighbors(rooms, centerX, centerY)
     rng:Shuffle(startAdj)
     local protectedCombat = {}
     local protectCount = math.min(2, math.max(1, #startAdj - 1))
@@ -224,8 +226,10 @@ function Map.Generate(floorIdx, effectiveFloor, rng, opts)
         floor = floorIdx,
         effectiveFloor = effectiveFloor,
         info = Map.FloorInfo(floorIdx),
-        gridSize = gridSize,
-        center = center,
+        gridSize = gridW,
+        gridW = gridW,
+        gridH = gridH,
+        center = centerX,
         rooms = rooms,
         roomList = roomList,
         startRoom = startRoom,
@@ -281,9 +285,11 @@ end
 function Map:TrySpawnAngelGrace()
     if self.angelRoom then return self.angelRoom end
     local bx, by = self.bossRoom.x, self.bossRoom.y
+    local gw = self.gridW or self.gridSize or 9
+    local gh = self.gridH or self.gridSize or 5
     for _, d in ipairs(DIRS) do
         local nx, ny = bx + d[1], by + d[2]
-        if nx >= 1 and nx <= self.gridSize and ny >= 1 and ny <= self.gridSize and not self.rooms[keyOf(nx, ny)] then
+        if nx >= 1 and nx <= gw and ny >= 1 and ny <= gh and not self.rooms[keyOf(nx, ny)] then
             local r = {
                 id = #self.roomList + 1,
                 key = keyOf(nx, ny),

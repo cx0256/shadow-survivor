@@ -161,9 +161,6 @@ function Start()
     SubscribeToEvent(vg, "NanoVGRender", "HandleSweeperRender")
     SubscribeToEvent("Update", "HandleSweeperUpdate")
     SubscribeToEvent("KeyDown", "HandleSweeperKeyDown")
-    SubscribeToEvent("MouseButtonDown", "HandleSweeperMouseDown")
-    SubscribeToEvent("MouseButtonUp", "HandleSweeperMouseUp")
-    SubscribeToEvent("MouseMove", "HandleSweeperMouseMove")
     SubscribeToEvent("MouseWheel", "HandleSweeperMouseWheel")
     SubscribeToEvent("InputFocus", "HandleSweeperFocus")
 
@@ -191,6 +188,10 @@ local function clearPointer()
     pointer.velX = 0
     pointer.velY = 0
     View.SetPressState(nil, nil, 0)
+end
+
+function DungeonApp.CancelPointer()
+    clearPointer()
 end
 
 function HandleSweeperFocus(_eventType, eventData)
