@@ -154,6 +154,40 @@ DungeonApp.onReady = function()
         end
     end
 
+    -- 9. Anti-softlock check (regression from real-device screenshot):
+    -- Across 20 Floor 1 seeds, Start ALWAYS unlocks >= 1 playable combat room, AND visiting Shop/Bonfire unlocks neighbors!
+    do
+        local Map = require "SweeperMap"
+        local RNG = require "SweeperRNG"
+        for seedIdx = 1, 20 do
+            local m = Map.Generate(1, 1, RNG.New(5000 + seedIdx * 97), {})
+            local unlockedCombat = 0
+            for _, r in ipairs(m.roomList) do
+                if r.state == "unlocked" and (r.type == "normal" or r.type == "challenge" or r.type == "boss") then
+                    unlockedCombat = unlockedCombat + 1
+                end
+            end
+            check(unlockedCombat >= 1, "Floor 1 seed " .. seedIdx .. " has >= 1 unlocked combat room at start (zero soft-lock)")
+        end
+
+        s:StartRun("oracle", "SHOP_WALK_PASS")
+        local shopRoom = nil
+        for _, r in ipairs(s.map.roomList) do
+            if r.type == "shop" then shopRoom = r break end
+        end
+        if shopRoom then
+            shopRoom.state = "unlocked"
+            s:EnterRoom(shopRoom.id)
+            -- Verify all 4-cardinal neighbors of Shop are now unlocked WITHOUT buying anything!
+            for _, d in ipairs({ { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } }) do
+                local nb = s.map:RoomAt(shopRoom.x + d[1], shopRoom.y + d[2])
+                if nb then
+                    check(nb.state ~= "locked", "Entering Shop unlocks adjacent room without requiring purchase")
+                end
+            end
+        end
+    end
+
     local frames = 0
     DungeonApp.onFrame = function(_dt)
         frames = frames + 1

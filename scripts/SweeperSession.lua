@@ -849,39 +849,48 @@ function Session:EnterRoom(roomId)
     self:PushSfx("ui_click")
 
     if room.type == "start" then
-        self:Toast("起点营地 · 点击相邻发光房间继续探索")
+        self.map:UnlockNeighbors(room)
+        self:Toast("起点营地 · 点击发光【雷区】房间开始扫雷")
         return true
     elseif room.type == "shop" then
+        self.map:UnlockNeighbors(room)
         if not self.shopInventory then self:GenerateShopInventory() end
         self.state = "shop"
         self:BumpUI()
         return true
     elseif room.type == "bloodshop" then
+        self.map:UnlockNeighbors(room)
         self.visitedBloodShop = true
         if not self.bloodShopInventory then self:GenerateBloodShopInventory() end
         self.state = "bloodshop"
         self:BumpUI()
         return true
     elseif room.type == "altar" then
+        self.map:UnlockNeighbors(room)
         self.state = "altar"
         self:BumpUI()
         return true
     elseif room.type == "bonfire" then
+        self.map:UnlockNeighbors(room)
         self.state = "bonfire"
         self:BumpUI()
         return true
     elseif room.type == "blacksmith" then
+        self.map:UnlockNeighbors(room)
         self.state = "blacksmith"
         self:BumpUI()
         return true
     elseif room.type == "vault" then
+        self.map:UnlockNeighbors(room)
         self.state = "vault"
         self:BumpUI()
         return true
     elseif room.type == "chest" then
+        self.map:UnlockNeighbors(room)
         self:OpenChestRoom(room)
         return true
     elseif room.type == "angel" then
+        self.map:UnlockNeighbors(room)
         self.state = "angel"
         self:BumpUI()
         return true

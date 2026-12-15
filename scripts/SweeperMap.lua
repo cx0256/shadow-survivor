@@ -159,10 +159,25 @@ function Map.Generate(floorIdx, effectiveFloor, rng, opts)
     bossRoom.type = "boss"
     bossRoom.tier = 3
 
-    -- Gather assignable normal rooms (exclude Start & Boss)
+    -- Protect at least 2 directly adjacent Start neighbors as playable Tier-1 combat rooms
+    -- so Floor 1 NEVER soft-locks with only Shop/Chest/Bonfire around Start!
+    local startAdj = getNeighbors(rooms, center, center)
+    rng:Shuffle(startAdj)
+    local protectedCombat = {}
+    local protectCount = math.min(2, math.max(1, #startAdj - 1))
+    for i = 1, protectCount do
+        local r = startAdj[i]
+        if r and r.type == "normal" then
+            protectedCombat[r.id] = true
+        end
+    end
+
+    -- Gather assignable normal rooms (exclude Start, Boss, and protected Tier-1 combat rooms)
     local normalPool = {}
     for _, r in ipairs(roomList) do
-        if r.type == "normal" then normalPool[#normalPool + 1] = r end
+        if r.type == "normal" and not protectedCombat[r.id] then
+            normalPool[#normalPool + 1] = r
+        end
     end
     rng:Shuffle(normalPool)
 

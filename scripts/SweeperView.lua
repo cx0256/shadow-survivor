@@ -31,6 +31,11 @@ local cam = {
     mouseY = 0,
 }
 View._forceMobile = nil
+local externalSafeBounds = nil
+
+function View.SetSafeBounds(bounds)
+    externalSafeBounds = bounds
+end
 
 -- Crisp high-contrast Minesweeper number palette (1..8)
 local NUM_COLORS = {
@@ -78,9 +83,25 @@ end
 function View.GetSafeRect()
     local vw, vh = View.GetViewport()
     local touch = View.IsTouchViewport()
-    local landscapePhone = touch and (vh < 420)
-    local topH = landscapePhone and 52 or (touch and 70 or 74)
-    local botH = landscapePhone and 52 or (touch and 66 or 64)
+    local landscapePhone = touch and (vw > vh)
+    if externalSafeBounds and externalSafeBounds.w and externalSafeBounds.w > 60 and externalSafeBounds.h and externalSafeBounds.h > 60 then
+        local bx = math.max(4, externalSafeBounds.x)
+        local by = math.max(4, externalSafeBounds.y)
+        local bw = math.min(vw - bx - 4, externalSafeBounds.w)
+        local bh = math.min(vh - by - 4, externalSafeBounds.h)
+        return {
+            vw = vw, vh = vh,
+            touch = touch,
+            landscapePhone = landscapePhone,
+            x = bx, y = by,
+            w = math.max(80, bw),
+            h = math.max(80, bh),
+            cx = bx + math.max(80, bw) * 0.5,
+            cy = by + math.max(80, bh) * 0.5,
+        }
+    end
+    local topH = landscapePhone and 46 or (touch and 68 or 72)
+    local botH = landscapePhone and 54 or (touch and 62 or 62)
     local sidePad = touch and 8 or 12
     return {
         vw = vw, vh = vh,
@@ -430,7 +451,7 @@ local function drawOpenMap(vg, session)
             nvgFontFace(vg, "dungeon")
             nvgFontSize(vg, math.max(10, math.min(13, box * 0.21)))
             nvgTextAlign(vg, NVG_ALIGN_CENTER + NVG_ALIGN_BOTTOM)
-            local lbl = (r.type == "normal") and ("阶" .. tostring(r.tier)) or meta.label
+            local lbl = (r.type == "normal") and ("雷区" .. tostring(r.tier)) or meta.label
             nvgFillColor(vg, r.state == "locked" and nvgRGBA(130, 140, 166, 170) or nvgRGBA(242, 239, 230, 235))
             nvgText(vg, rx + box * 0.5, ry + box - 3, lbl, nil)
         else

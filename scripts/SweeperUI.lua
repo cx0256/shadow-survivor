@@ -35,6 +35,8 @@ function HUD.New(session)
     local self = setmetatable({
         session = session,
         root = nil,
+        topBar = nil,
+        bottomBar = nil,
         lastKey = "",
         lastRev = -1,
         lastW = 0,
@@ -51,37 +53,84 @@ function HUD:Notify(msg)
     if msg then self.session:Toast(msg) end
 end
 
--- Check whether screen coordinate (sx, sy in logical viewport px) hits HUD chrome or an open modal
-function HUD:IsPointerOverUI(sx, sy)
-    local s = self.session
-    if self.relicDrawerOpen then return true end
-    if s.state ~= "map" and s.state ~= "board" then return true end
-    local safe = View.GetSafeRect()
-    if sy < safe.y or sy > safe.y + safe.h then return true end
-    return false
-end
-
 local function uiViewport()
     local w, h = UI.GetWidth(), UI.GetHeight()
     if w and w > 0 and h and h > 0 then return w, h end
     return View.GetViewport()
 end
 
+-- Measure the real laid-out playable canvas between topBar and bottomBar in logical CSS pixels.
+function HUD:GetPlayBounds()
+    local s = self.session
+    if s.state ~= "map" and s.state ~= "board" then return nil end
+    if not self.topBar or not self.bottomBar then return nil end
+    local uw, uh = UI.GetWidth(), UI.GetHeight()
+    if not uw or uw <= 0 or not uh or uh <= 0 then return nil end
+    local vw, vh = View.GetViewport()
+    local fx = vw / uw
+    local fy = vh / uh
+    local okT, tr = pcall(function() return self.topBar:GetAbsoluteLayoutForHitTest() end)
+    local okB, br = pcall(function() return self.bottomBar:GetAbsoluteLayoutForHitTest() end)
+    if not okT or not okB or not tr or not br or br.y <= 0 then return nil end
+    local topY = (tr.y + tr.h) * fy + 4
+    local botY = br.y * fy - 4
+    local leftX = math.max(6, tr.x * fx)
+    local rightX = math.min(vw - 6, (tr.x + tr.w) * fx)
+    local w = math.max(100, rightX - leftX)
+    local h = math.max(80, botY - topY)
+    return { x = leftX, y = topY, w = w, h = h }
+end
+
+-- Check whether screen coordinate (sx, sy in logical viewport px) hits HUD chrome or an open modal
+function HUD:IsPointerOverUI(sx, sy)
+    local s = self.session
+    if self.relicDrawerOpen then return true end
+    if s.state ~= "map" and s.state ~= "board" then return true end
+    local uw, uh = UI.GetWidth(), UI.GetHeight()
+    local vw, vh = View.GetViewport()
+    if uw and uw > 0 and uh and uh > 0 and vw > 0 and vh > 0 then
+        local ux = sx / vw * uw
+        local uy = sy / vh * uh
+        for _, bar in ipairs({ self.topBar, self.bottomBar }) do
+            if bar then
+                local ok, r = pcall(function() return bar:GetAbsoluteLayoutForHitTest() end)
+                if ok and r and r.w > 0 and r.h > 0 then
+                    if ux >= r.x and ux <= r.x + r.w and uy >= r.y and uy <= r.y + r.h then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    local safe = View.GetSafeRect()
+    if sy < safe.y or sy > safe.y + safe.h then return true end
+    return false
+end
+
 function HUD:ModalShell(title, subtitle, bodyChildren, footerChildren, maxW)
     local vw, vh = uiViewport()
     local compact = T.TouchLayout() or math.min(vw, vh) < 600
-    local cardW = math.min(maxW or 640, math.max(280, vw - (compact and 20 or 48)))
-    local cardMaxH = math.max(240, vh - (compact and 24 or 48))
+    local shortLandscape = compact and (vw > vh)
+    local cardW = math.min(maxW or 680, math.max(280, vw - (compact and 16 or 48)))
+    local cardMaxH = math.max(210, vh - (shortLandscape and 16 or (compact and 24 or 48)))
 
-    local header = T.Row({
-        UI.Panel{
-            flexGrow = 1, flexBasis = 0, gap = 3,
-            children = {
-                T.Label(title, compact and 18 or 22, T.C.gold),
-                subtitle and T.Label(subtitle, 12, T.C.muted) or nil,
+    local header
+    if shortLandscape then
+        header = T.Row({
+            T.Label(title, 16, T.C.gold),
+            subtitle and T.Label(subtitle, 11, T.C.muted, "right") or nil,
+        }, { width = "100%", justifyContent = "space-between", alignItems = "center", gap = 8, flexShrink = 0 })
+    else
+        header = T.Row({
+            UI.Panel{
+                flexGrow = 1, flexBasis = 0, gap = 2,
+                children = {
+                    T.Label(title, compact and 18 or 22, T.C.gold),
+                    subtitle and T.Label(subtitle, 12, T.C.muted) or nil,
+                },
             },
-        },
-    }, { width = "100%", flexShrink = 0 })
+        }, { width = "100%", flexShrink = 0 })
+    end
 
     local scrollBody = UI.ScrollView{
         width = "100%",
@@ -89,25 +138,36 @@ function HUD:ModalShell(title, subtitle, bodyChildren, footerChildren, maxW)
         flexBasis = 0,
         flexShrink = 1,
         minHeight = 0,
+        scrollY = true,
+        scrollX = false,
+        showScrollbar = true,
         children = {
-            UI.Panel{ width = "100%", gap = 10, paddingRight = 4, children = bodyChildren },
+            UI.Panel{ width = "100%", gap = shortLandscape and 6 or 9, paddingRight = 6, children = bodyChildren },
         },
     }
 
     local cardChildren = { header, T.Rule(), scrollBody }
     if footerChildren and #footerChildren > 0 then
+        if shortLandscape then
+            for _, btn in ipairs(footerChildren) do
+                btn:SetStyle({ flexGrow = 1, flexBasis = 0, minWidth = 0, width = 0, paddingHorizontal = 4 })
+            end
+        end
         cardChildren[#cardChildren + 1] = T.Rule()
         cardChildren[#cardChildren + 1] = T.Row(footerChildren, {
-            width = "100%", gap = 8, justifyContent = "flex-end", flexWrap = "wrap", flexShrink = 0,
+            width = "100%", gap = shortLandscape and 6 or 8,
+            justifyContent = shortLandscape and "center" or "flex-end",
+            flexWrap = shortLandscape and "nowrap" or "wrap",
+            flexShrink = 0,
         })
     end
 
     local card = T.Panel(cardChildren, {
         width = cardW,
-        height = math.min(cardMaxH, vh - 20),
+        height = math.min(cardMaxH, vh - 14),
         maxHeight = cardMaxH,
-        padding = compact and 12 or 16,
-        gap = 8,
+        padding = shortLandscape and 8 or (compact and 12 or 16),
+        gap = shortLandscape and 5 or 8,
         backgroundColor = { 16, 20, 34, 246 },
         borderColor = T.C.gold,
         borderWidth = 2,
@@ -117,7 +177,7 @@ function HUD:ModalShell(title, subtitle, bodyChildren, footerChildren, maxW)
         width = "100%", height = "100%",
         backgroundColor = { 6, 8, 16, 185 },
         alignItems = "center", justifyContent = "center",
-        padding = 10,
+        padding = shortLandscape and 6 or 10,
         pointerEvents = "auto",
         children = { card },
     }
@@ -222,14 +282,16 @@ end
 -- ===== 2. ACTIVE HUD (MAP & BOARD OVERLAY) =====
 function HUD:BuildPlayHUD()
     local s = self.session
-    local safe = View.GetSafeRect()
-    local compact = safe.touch
-    local landscapePhone = safe.landscapePhone
+    local vw, vh = uiViewport()
+    local compact = T.TouchLayout() or math.min(vw, vh) < 600
+    local landscapePhone = compact and (vw > vh)
+    local portraitPhone = compact and (vh >= vw)
     self.liveLabels = {}
 
     local floorTitle = s.map and (compact and ("F" .. s.floor .. "·" .. s.map.info.name) or ("第" .. s.floor .. "层·" .. s.map.info.name)) or "暗影地牢"
     local heartStr = heartsSummaryText(s)
 
+    -- Keep top-left badges cleanly away from TapTap's native top-right capsule (SafeAreaView handles nativeMenuInset too!)
     local topRow1Items = {
         T.Badge(floorTitle, s.map and s.map.info.accent or T.C.gold),
         T.Badge(heartStr, T.C.red),
@@ -238,33 +300,8 @@ function HUD:BuildPlayHUD()
     if (s.keys or 0) > 0 or not compact then
         topRow1Items[#topRow1Items + 1] = T.Badge("钥" .. s.keys, T.C.blue)
     end
-    local pauseMini = UI.Button{
-        id = "btn_board_pause",
-        text = "菜单",
-        width = compact and 48 or 56,
-        height = landscapePhone and 24 or 28,
-        minHeight = landscapePhone and 24 or 28,
-        fontSize = 11,
-        borderRadius = 0,
-        borderWidth = 1,
-        backgroundColor = T.C.raised,
-        hoverBackgroundColor = { 42, 50, 78, 255 },
-        textColor = T.C.paper,
-        borderColor = T.C.line,
-        onClick = function()
-            s.prevState = s.state
-            s.state = "paused"
-            s:PushSfx("ui_click")
-            s:BumpUI()
-        end,
-    }
-    local topRow1 = T.Row({
-        T.Row(topRow1Items, { flexGrow = 1, flexBasis = 0, gap = compact and 4 or 6, flexWrap = "wrap" }),
-        pauseMini,
-    }, { width = "100%", gap = 6, justifyContent = "space-between", alignItems = "center" })
 
-    local topRows = { topRow1 }
-
+    local topRows = {}
     if s.state == "board" and s.board then
         local b = s.board
         local blinded = b:HasCurse("blinding_seal") and (not s:HasRelic("lantern_eye"))
@@ -277,38 +314,50 @@ function HUD:BuildPlayHUD()
         local timeLbl = T.Label(timeTxt, landscapePhone and 11 or 12, T.C.muted, "center", "lbl_timer")
         self.liveLabels = { mines = mineLbl, clicks = clkLbl, timer = timeLbl }
 
-        local row2Items = {
+        local statBadges = {
             UI.Panel{ paddingHorizontal = 6, paddingVertical = 2, borderWidth = 1, borderColor = T.C.red, backgroundColor = T.C.ink, children = { mineLbl } },
             UI.Panel{ paddingHorizontal = 6, paddingVertical = 2, borderWidth = 1, borderColor = T.C.line, backgroundColor = T.C.ink, children = { clkLbl } },
             UI.Panel{ paddingHorizontal = 6, paddingVertical = 2, borderWidth = 1, borderColor = T.C.line, backgroundColor = T.C.ink, children = { timeLbl } },
         }
         if b.roomType == "challenge" and b.challengeType then
-            row2Items[#row2Items + 1] = T.Badge(challengeName(b.challengeType), T.C.gold)
+            statBadges[#statBadges + 1] = T.Badge(challengeName(b.challengeType), T.C.gold)
         elseif b.curseCount > 0 then
-            row2Items[#row2Items + 1] = T.Badge("诅咒×" .. b.curseCount, { 182, 134, 248, 255 })
-        elseif compact and not b.firstClickDone and not landscapePhone then
-            row2Items[#row2Items + 1] = T.Label("长按插旗·拖拽平移", 11, T.C.muted)
+            statBadges[#statBadges + 1] = T.Badge("诅咒×" .. b.curseCount, { 182, 134, 248, 255 })
         end
-        topRows[#topRows + 1] = T.Row(row2Items, { width = "100%", gap = 5, flexWrap = "wrap" })
-    elseif not landscapePhone then
+
+        if landscapePhone then
+            -- Single razor-clean top bar on landscape phones (maximizes vertical board height!)
+            for _, item in ipairs(statBadges) do topRow1Items[#topRow1Items + 1] = item end
+            topRows[1] = T.Row(topRow1Items, { width = "100%", gap = 5, flexWrap = "wrap" })
+        else
+            topRows[1] = T.Row(topRow1Items, { width = "100%", gap = 5, flexWrap = "wrap" })
+            topRows[2] = T.Row(statBadges, { width = "100%", gap = 5, flexWrap = "wrap" })
+        end
+    else
         local curseCnt = s:TotalActiveCurses()
-        local hint = (s.map and s.map.bossDefeated) and "守卫已破！点击下方进入下一层" or "点发光房间探索 · 拖拽平移"
-        topRows[#topRows + 1] = T.Row({
-            T.Label(hint, 11, (s.map and s.map.bossDefeated) and T.C.jade or T.C.muted),
-            curseCnt > 0 and T.Badge("诅咒×" .. curseCnt, { 182, 134, 248, 255 }) or nil,
-        }, { width = "100%", gap = 6, justifyContent = "space-between" })
+        if curseCnt > 0 then
+            topRow1Items[#topRow1Items + 1] = T.Badge("诅咒×" .. curseCnt, { 182, 134, 248, 255 })
+        end
+        topRows[1] = T.Row(topRow1Items, { width = "100%", gap = 5, flexWrap = "wrap" })
+        if not landscapePhone then
+            local hint = (s.map and s.map.bossDefeated) and "守卫已破！点击下方进入下一层" or "点击发光【雷区】房间开始扫雷"
+            topRows[2] = T.Row({
+                T.Label(hint, 11, (s.map and s.map.bossDefeated) and T.C.jade or T.C.muted),
+            }, { width = "100%" })
+        end
     end
 
     local topBar = UI.Panel{
         width = "100%",
-        paddingHorizontal = compact and 6 or 10,
-        paddingVertical = landscapePhone and 3 or (compact and 4 or 6),
-        gap = landscapePhone and 3 or 4,
-        backgroundColor = { 11, 14, 24, 234 },
+        paddingHorizontal = compact and 8 or 10,
+        paddingVertical = landscapePhone and 4 or 6,
+        gap = 4,
+        backgroundColor = { 11, 14, 24, 232 },
         borderBottomWidth = 2, borderColor = T.C.line,
         pointerEvents = "auto",
         children = topRows,
     }
+    self.topBar = topBar
 
     -- Toast strip (non-blocking)
     local toastNodes = {}
@@ -330,11 +379,18 @@ function HUD:BuildPlayHUD()
         children = toastNodes,
     }
 
-    -- Thumb-zone Bottom Action Bar (single crisp row on mobile phones + full zoom controls on desktop)
+    -- Clean, proportional Bottom Action Bar (NEVER stretches a single button to 700px wide!)
     local art = Items.Artifacts[s.artifact]
     local maxC = s:ArtifactMaxCharge()
     local artReady = (s.artifactCharge >= maxC)
     local artText = (art and art.name or "神器") .. " " .. s.artifactCharge .. "/" .. maxC
+
+    local pauseBtn = T.Button("菜单", function()
+        s.prevState = s.state
+        s.state = "paused"
+        s:PushSfx("ui_click")
+        s:BumpUI()
+    end, portraitPhone and 54 or 76, "btn_board_pause")
 
     local bottomButtons = {}
     if s.state == "board" then
@@ -342,78 +398,71 @@ function HUD:BuildPlayHUD()
             s.flagMode = not s.flagMode
             s:PushSfx("ui_click")
             s:BumpUI()
-        end, compact and 88 or 124, "btn_flag_mode", s.flagMode and "primary" or "default")
-        if compact then modeBtn:SetStyle({ flexGrow = 1, flexBasis = 0 }) end
+        end, portraitPhone and 78 or 124, "btn_flag_mode", s.flagMode and "primary" or "default")
+        if portraitPhone then modeBtn:SetStyle({ flexGrow = 1, flexBasis = 0 }) end
         bottomButtons[#bottomButtons + 1] = modeBtn
 
         local artBtn = T.Button(artText, function()
             local ok, err = s:ActivateArtifact()
             if not ok and err then s:Toast(err, T.C.muted) end
-        end, compact and 104 or 138, "btn_artifact", artReady and "primary" or "default")
-        if compact then artBtn:SetStyle({ flexGrow = 1.2, flexBasis = 0 }) end
+        end, portraitPhone and 92 or 144, "btn_artifact", artReady and "primary" or "default")
+        if portraitPhone then artBtn:SetStyle({ flexGrow = 1.2, flexBasis = 0 }) end
         bottomButtons[#bottomButtons + 1] = artBtn
 
-        if compact then
-            bottomButtons[#bottomButtons + 1] = T.Button("居中", function()
-                View.ResetCamera()
-                s:PushSfx("ui_click")
-            end, 56, "btn_center")
-            bottomButtons[#bottomButtons + 1] = T.Button("缩放", function()
-                local z = View.CycleZoom()
-                s:PushSfx("ui_click")
-                s:Toast(string.format("视角缩放：%.0f%%", z * 100), T.C.blue)
-            end, 56, "btn_zcycle")
-            bottomButtons[#bottomButtons + 1] = T.Button("包" .. #s.relics, function()
-                self.relicDrawerOpen = not self.relicDrawerOpen
-                s:PushSfx("ui_click")
-                s:BumpUI()
-            end, 56, "btn_relics")
-        else
-            bottomButtons[#bottomButtons + 1] = T.Button("-", function() View.ZoomBy(-0.2) end, 40, "btn_zout")
-            bottomButtons[#bottomButtons + 1] = T.Button("居中", function() View.ResetCamera() end, 62, "btn_center")
-            bottomButtons[#bottomButtons + 1] = T.Button("+", function() View.ZoomBy(0.2) end, 40, "btn_zin")
-            bottomButtons[#bottomButtons + 1] = T.Button("遗物(" .. #s.relics .. ")", function()
-                self.relicDrawerOpen = not self.relicDrawerOpen
-                s:PushSfx("ui_click")
-                s:BumpUI()
-            end, 96, "btn_relics")
-        end
-    else
-        if s.map and s.map.bossDefeated then
-            local nxtBtn = T.Button("下层 F" .. (s.floor + 1) .. " ▶", function()
-                s:PushSfx("boss_win", "medium")
-                s:DescendNextFloor()
-            end, compact and 112 or 168, "btn_next_floor", "primary")
-            if compact then nxtBtn:SetStyle({ flexGrow = 1.1, flexBasis = 0 }) end
-            bottomButtons[#bottomButtons + 1] = nxtBtn
-        end
-        local bagBtn = T.Button(compact and ("遗物(" .. #s.relics .. ")") or ("遗物/祝福(" .. #s.relics .. ")"), function()
+        bottomButtons[#bottomButtons + 1] = T.Button("居中", function()
+            View.ResetCamera()
+            s:PushSfx("ui_click")
+        end, portraitPhone and 50 or 72, "btn_center")
+
+        bottomButtons[#bottomButtons + 1] = T.Button("缩放", function()
+            local z = View.CycleZoom()
+            s:PushSfx("ui_click")
+            s:Toast(string.format("视角缩放：%.0f%%", z * 100), T.C.blue)
+        end, portraitPhone and 50 or 72, "btn_zcycle")
+
+        bottomButtons[#bottomButtons + 1] = T.Button(portraitPhone and ("包" .. #s.relics) or ("遗物(" .. #s.relics .. ")"), function()
             self.relicDrawerOpen = not self.relicDrawerOpen
             s:PushSfx("ui_click")
             s:BumpUI()
-        end, compact and 96 or 140, "btn_relics")
-        if compact then bagBtn:SetStyle({ flexGrow = 1, flexBasis = 0 }) end
-        bottomButtons[#bottomButtons + 1] = bagBtn
-        bottomButtons[#bottomButtons + 1] = T.Button("居中", function() View.ResetCamera() s:PushSfx("ui_click") end, 60, "btn_center")
-        bottomButtons[#bottomButtons + 1] = T.Button("菜单", function()
-            s.prevState = s.state
-            s.state = "paused"
+        end, portraitPhone and 50 or 106, "btn_relics")
+
+        bottomButtons[#bottomButtons + 1] = pauseBtn
+    else
+        if s.map and s.map.bossDefeated then
+            bottomButtons[#bottomButtons + 1] = T.Button("前往第" .. (s.floor + 1) .. "层 ▶", function()
+                s:PushSfx("boss_win", "medium")
+                s:DescendNextFloor()
+            end, portraitPhone and 112 or 158, "btn_next_floor", "primary")
+        end
+        bottomButtons[#bottomButtons + 1] = T.Button("遗物(" .. #s.relics .. ")", function()
+            self.relicDrawerOpen = not self.relicDrawerOpen
             s:PushSfx("ui_click")
             s:BumpUI()
-        end, 62, "btn_pause")
+        end, portraitPhone and 96 or 126, "btn_relics")
+        bottomButtons[#bottomButtons + 1] = T.Button("居中", function()
+            View.ResetCamera()
+            s:PushSfx("ui_click")
+        end, portraitPhone and 62 or 84, "btn_center")
+        bottomButtons[#bottomButtons + 1] = pauseBtn
     end
 
     local bottomBar = UI.Panel{
         width = "100%",
-        paddingHorizontal = compact and 6 or 8,
+        paddingHorizontal = compact and 6 or 10,
         paddingVertical = landscapePhone and 4 or 6,
-        backgroundColor = { 11, 14, 24, 238 },
+        backgroundColor = { 11, 14, 24, 236 },
         borderTopWidth = 2, borderColor = T.C.line,
         pointerEvents = "auto",
         children = {
-            T.Row(bottomButtons, { width = "100%", gap = compact and 5 or 6, justifyContent = "center", flexWrap = compact and "nowrap" or "wrap" }),
+            T.Row(bottomButtons, {
+                width = "100%",
+                gap = compact and 6 or 8,
+                justifyContent = "center",
+                flexWrap = "nowrap",
+            }),
         },
     }
+    self.bottomBar = bottomBar
 
     local rootChildren = { topBar, centerSpacer, bottomBar }
 
@@ -897,6 +946,8 @@ end
 function HUD:Rebuild()
     local s = self.session
     local st = s.state
+    self.topBar = nil
+    self.bottomBar = nil
     local widget
     if st == "title" then widget = self:BuildTitle()
     elseif st == "map" or st == "board" then widget = self:BuildPlayHUD()
@@ -920,8 +971,23 @@ function HUD:Rebuild()
     end
 
     T.ApplyMenuTypography(widget)
-    self.root = widget
-    UI.SetRoot(widget)
+    local isOverlayPlay = (st == "map" or st == "board") and (not self.relicDrawerOpen)
+    local root = UI.Panel{
+        width = "100%", height = "100%",
+        pointerEvents = isOverlayPlay and "box-none" or "auto",
+        children = {
+            UI.SafeAreaView{
+                width = "100%", height = "100%",
+                nativeMenuInset = true,
+                pointerEvents = isOverlayPlay and "box-none" or "auto",
+                children = { widget },
+            },
+        },
+    }
+    self.root = root
+    UI.SetRoot(root, true)
+    if type(UI.Layout) == "function" then pcall(UI.Layout) end
+    View.SetSafeBounds(self:GetPlayBounds())
     self.lastKey = st .. ":" .. tostring(self.relicDrawerOpen)
     self.lastRev = s.uiRevision or 0
     local vw, vh = View.GetViewport()

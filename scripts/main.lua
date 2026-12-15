@@ -372,22 +372,39 @@ local function pollTwoFingerPinch(s)
     end
 end
 
+local function eventPos(eventData)
+    -- On TapTap mobile InputAdaptor, prefer live touch position / event X,Y over potentially stale mousePosition
+    if eventData then
+        local vx, vy = eventData["X"], eventData["Y"]
+        if vx and vy then
+            local x, y = vx:GetInt(), vy:GetInt()
+            if x ~= 0 or y ~= 0 then return logicalPos(x, y) end
+        end
+    end
+    if (input.numTouches or 0) > 0 then
+        local t0 = input:GetTouch(0)
+        if t0 and t0.position then
+            return logicalPos(t0.position.x, t0.position.y)
+        end
+    end
+    local pos = input.mousePosition
+    return logicalPos(pos.x, pos.y)
+end
+
 function HandleSweeperMouseDown(_eventType, eventData)
     local btn = eventData["Button"]:GetInt()
-    local pos = input.mousePosition
-    local sx, sy = logicalPos(pos.x, pos.y)
+    local sx, sy = eventPos(eventData)
     DungeonApp.Press(sx, sy, btn)
 end
 
 function HandleSweeperMouseMove(_eventType, eventData)
-    local sx, sy = logicalPos(eventData["X"]:GetInt(), eventData["Y"]:GetInt())
+    local sx, sy = eventPos(eventData)
     DungeonApp.Move(sx, sy, 0.016)
 end
 
 function HandleSweeperMouseUp(_eventType, eventData)
     local btn = eventData["Button"]:GetInt()
-    local pos = input.mousePosition
-    local sx, sy = logicalPos(pos.x, pos.y)
+    local sx, sy = eventPos(eventData)
     DungeonApp.Release(sx, sy, btn)
 end
 
@@ -474,9 +491,12 @@ function HandleSweeperUpdate(_eventType, eventData)
     end
 
     s:Update(dt)
+    if hud then
+        hud:Update()
+        View.SetSafeBounds(hud:GetPlayBounds())
+    end
     View.UpdateCamera(dt, s)
     SFX.Update(s)
-    if hud then hud:Update() end
     SaveProfile(dt)
     DungeonApp.onFrame(dt)
 end
