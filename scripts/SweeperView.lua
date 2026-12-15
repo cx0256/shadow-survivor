@@ -20,11 +20,17 @@ local cam = {
     panY = 0,
     targetPanX = 0,
     targetPanY = 0,
+    velX = 0,
+    velY = 0,
     hoverCell = nil,
     hoverRoom = nil,
+    pressedCell = nil,
+    pressedRoom = nil,
+    holdRatio = 0,
     mouseX = 0,
     mouseY = 0,
 }
+View._forceMobile = nil
 
 -- Crisp high-contrast Minesweeper number palette (1..8)
 local NUM_COLORS = {
@@ -63,29 +69,56 @@ function View.GetViewport()
     return graphics:GetWidth() / dpr, graphics:GetHeight() / dpr
 end
 
+function View.IsTouchViewport()
+    if View._forceMobile ~= nil then return View._forceMobile end
+    local vw, vh = View.GetViewport()
+    return math.min(vw, vh) < 600
+end
+
 function View.GetSafeRect()
     local vw, vh = View.GetViewport()
-    local compact = math.min(vw, vh) < 600
-    local topH = compact and 96 or 78
-    local botH = compact and 78 or 66
+    local touch = View.IsTouchViewport()
+    local landscapePhone = touch and (vh < 420)
+    local topH = landscapePhone and 52 or (touch and 70 or 74)
+    local botH = landscapePhone and 52 or (touch and 66 or 64)
+    local sidePad = touch and 8 or 12
     return {
         vw = vw, vh = vh,
-        x = 12, y = topH,
-        w = math.max(100, vw - 24),
-        h = math.max(120, vh - topH - botH),
+        touch = touch,
+        landscapePhone = landscapePhone,
+        x = sidePad, y = topH,
+        w = math.max(100, vw - sidePad * 2),
+        h = math.max(110, vh - topH - botH),
         cx = vw * 0.5,
-        cy = topH + math.max(120, vh - topH - botH) * 0.5,
+        cy = topH + math.max(110, vh - topH - botH) * 0.5,
     }
+end
+
+function View.GetCameraState()
+    return cam
 end
 
 function View.ResetCamera()
     cam.targetZoom = 1.0
     cam.targetPanX = 0
     cam.targetPanY = 0
+    cam.velX = 0
+    cam.velY = 0
 end
 
 function View.ZoomBy(delta)
-    cam.targetZoom = math.max(0.55, math.min(2.6, cam.targetZoom + delta))
+    cam.targetZoom = math.max(0.58, math.min(2.6, cam.targetZoom + delta))
+end
+
+function View.CycleZoom()
+    if cam.targetZoom < 0.85 then
+        cam.targetZoom = 1.0
+    elseif cam.targetZoom < 1.22 then
+        cam.targetZoom = 1.38
+    else
+        cam.targetZoom = 0.68
+    end
+    return cam.targetZoom
 end
 
 function View.PanBy(dx, dy)
@@ -93,25 +126,90 @@ function View.PanBy(dx, dy)
     cam.targetPanY = cam.targetPanY + dy
 end
 
+function View.SetVelocity(vx, vy)
+    -- Cap peak flick velocity so fast swipes feel weighty and controllable
+    local maxV = 1400
+    cam.velX = math.max(-maxV, math.min(maxV, vx or 0))
+    cam.velY = math.max(-maxV, math.min(maxV, vy or 0))
+end
+
+function View.SetPressState(cellIdx, roomId, holdRatio)
+    cam.pressedCell = cellIdx
+    cam.pressedRoom = roomId
+    cam.holdRatio = math.max(0, math.min(1, holdRatio or 0))
+end
+
 function View.SetPointer(sx, sy)
     cam.mouseX, cam.mouseY = sx, sy
 end
 
+function View.ClampCamera(session)
+    if not session then return end
+    local safe = View.GetSafeRect()
+    local maxPanX, maxPanY = 0, 0
+    if session.state == "board" and session.board then
+        local b = session.board
+        local hasLens = session:HasRelic("counting_lens") or session.floorRadar
+        local minTile = safe.landscapePhone and 34 or (safe.touch and 38 or 24)
+        local availW = math.max(80, safe.w - (hasLens and 36 or 16))
+        local availH = math.max(80, safe.h - (hasLens and 34 or 16))
+        local baseTile = math.max(minTile, math.min(56, math.min(availW / b.w, availH / b.h)))
+        local tile = baseTile * cam.targetZoom
+        local bw, bh = b.w * tile, b.h * tile
+        local margin = tile * 1.15
+        maxPanX = math.max(margin * 0.5, (bw - safe.w) * 0.5 + margin)
+        maxPanY = math.max(margin * 0.5, (bh - safe.h) * 0.5 + margin)
+    elseif session.state == "map" and session.map then
+        local minX, maxX, minY, maxY = session.map:Bounds()
+        local cols = math.max(3, maxX - minX + 1)
+        local rows = math.max(3, maxY - minY + 1)
+        local minStep = safe.touch and 58 or 48
+        local baseStep = math.max(minStep, math.min(82, math.min((safe.w - 24) / cols, (safe.h - 24) / rows)))
+        local step = baseStep * cam.targetZoom
+        local mw, mh = cols * step, rows * step
+        local margin = step * 0.9
+        maxPanX = math.max(margin * 0.5, (mw - safe.w) * 0.5 + margin)
+        maxPanY = math.max(margin * 0.5, (mh - safe.h) * 0.5 + margin)
+    else
+        return
+    end
+    cam.targetPanX = math.max(-maxPanX, math.min(maxPanX, cam.targetPanX))
+    cam.targetPanY = math.max(-maxPanY, math.min(maxPanY, cam.targetPanY))
+    cam.panX = math.max(-maxPanX * 1.1, math.min(maxPanX * 1.1, cam.panX))
+    cam.panY = math.max(-maxPanY * 1.1, math.min(maxPanY * 1.1, cam.panY))
+end
+
 function View.UpdateCamera(dt, session)
+    dt = math.min(0.1, math.max(0, dt or 0.016))
     local key = session.state .. ":" .. tostring(session.floor) .. ":" .. tostring(session.activeRoom and session.activeRoom.id or 0)
     if key ~= cam.floorKey then
         cam.floorKey = key
         cam.zoom, cam.targetZoom = 1.0, 1.0
         cam.panX, cam.targetPanX = 0, 0
         cam.panY, cam.targetPanY = 0, 0
+        cam.velX, cam.velY = 0, 0
     end
-    local k = math.min(1, (dt or 0.016) * 14)
+
+    -- Apply mobile flick momentum with smooth exponential damping
+    if math.abs(cam.velX) > 2 or math.abs(cam.velY) > 2 then
+        cam.targetPanX = cam.targetPanX + cam.velX * dt
+        cam.targetPanY = cam.targetPanY + cam.velY * dt
+        local damp = math.exp(-dt * 8.5)
+        cam.velX = cam.velX * damp
+        cam.velY = cam.velY * damp
+    else
+        cam.velX, cam.velY = 0, 0
+    end
+
+    View.ClampCamera(session)
+
+    local k = math.min(1, dt * 15)
     cam.zoom = cam.zoom + (cam.targetZoom - cam.zoom) * k
     cam.panX = cam.panX + (cam.targetPanX - cam.panX) * k
     cam.panY = cam.panY + (cam.targetPanY - cam.panY) * k
 end
 
--- Compute board tile metrics inside safe rect
+-- Compute board tile metrics inside safe rect (with mobile minimum touch tile protection >= 38px)
 function View.BoardMetrics(session)
     local b = session.board
     if not b then return nil end
@@ -121,8 +219,9 @@ function View.BoardMetrics(session)
     local marginTop = hasLens and 26 or 8
     local availW = math.max(80, safe.w - marginLeft - 8)
     local availH = math.max(80, safe.h - marginTop - 8)
+    local minTile = safe.landscapePhone and 34 or (safe.touch and 38 or 24)
     local baseTile = math.min(availW / b.w, availH / b.h)
-    baseTile = math.max(20, math.min(54, baseTile))
+    baseTile = math.max(minTile, math.min(56, baseTile))
     local tile = baseTile * cam.zoom
     local bw = b.w * tile
     local bh = b.h * tile
@@ -142,7 +241,7 @@ function View.PickBoardCell(session, sx, sy)
     return b:Index(gx, gy)
 end
 
--- Compute OpenMap tile metrics inside safe rect
+-- Compute OpenMap tile metrics inside safe rect (comfortable >= 58px room targets on phones)
 function View.MapMetrics(session)
     local mp = session.map
     if not mp then return nil end
@@ -150,14 +249,15 @@ function View.MapMetrics(session)
     local minX, maxX, minY, maxY = mp:Bounds()
     local cols = math.max(3, maxX - minX + 1)
     local rows = math.max(3, maxY - minY + 1)
-    local baseStep = math.min((safe.w - 32) / cols, (safe.h - 32) / rows)
-    baseStep = math.max(46, math.min(82, baseStep))
+    local minStep = safe.touch and 58 or 48
+    local baseStep = math.min((safe.w - 24) / cols, (safe.h - 24) / rows)
+    baseStep = math.max(minStep, math.min(82, baseStep))
     local step = baseStep * cam.zoom
     local mw = cols * step
     local mh = rows * step
     local ox = safe.cx - mw * 0.5 + cam.panX
     local oy = safe.cy - mh * 0.5 + cam.panY
-    return { ox = ox, oy = oy, step = step, minX = minX, minY = minY, safe = safe }
+    return { ox = ox, oy = oy, step = step, mw = mw, mh = mh, minX = minX, minY = minY, safe = safe }
 end
 
 function View.PickMapRoom(session, sx, sy)
@@ -273,14 +373,16 @@ local function drawOpenMap(vg, session)
         local ry = m.oy + (r.y - m.minY) * step + pad
         local meta = ROOM_META[r.type] or ROOM_META.normal
         local isCurrent = (mp.currentRoomId == r.id)
-        local isHover = (hoverId == r.id) and (r.state ~= "locked")
+        local isPressed = (cam.pressedRoom == r.id) and (r.state ~= "locked")
+        local isHover = ((hoverId == r.id) or isPressed) and (r.state ~= "locked")
         local revealType = (r.state ~= "locked") or hasInsight or (r.type == "boss")
 
         -- Hard pixel shadow
         nvgBeginPath(vg)
-        nvgRect(vg, rx + 3, ry + 3, box, box)
+        nvgRect(vg, rx + (isPressed and 1 or 3), ry + (isPressed and 1 or 3), box, box)
         nvgFillColor(vg, nvgRGBA(6, 8, 16, 210))
         nvgFill(vg)
+        if isPressed then rx = rx + 1 ry = ry + 1 end
 
         -- Room fill
         nvgBeginPath(vg)
@@ -347,6 +449,22 @@ local function drawOpenMap(vg, session)
             nvgFill(vg)
         end
     end
+
+    -- Overflow scroll edge indicators for large maps on small phones
+    local safe = m.safe
+    local indCol = nvgRGBA(236, 192, 98, 145)
+    if m.ox < safe.x - 4 then
+        nvgBeginPath(vg) nvgRect(vg, safe.x, safe.cy - 22, 4, 44) nvgFillColor(vg, indCol) nvgFill(vg)
+    end
+    if m.ox + m.mw > safe.x + safe.w + 4 then
+        nvgBeginPath(vg) nvgRect(vg, safe.x + safe.w - 4, safe.cy - 22, 4, 44) nvgFillColor(vg, indCol) nvgFill(vg)
+    end
+    if m.oy < safe.y - 4 then
+        nvgBeginPath(vg) nvgRect(vg, safe.cx - 22, safe.y, 44, 4) nvgFillColor(vg, indCol) nvgFill(vg)
+    end
+    if m.oy + m.mh > safe.y + safe.h + 4 then
+        nvgBeginPath(vg) nvgRect(vg, safe.cx - 22, safe.y + safe.h - 4, 44, 4) nvgFillColor(vg, indCol) nvgFill(vg)
+    end
 end
 
 local function drawBoard(vg, session)
@@ -403,11 +521,12 @@ local function drawBoard(vg, session)
             local dy = cy - (drawSz - tile) * 0.5
 
             if c.state == "hidden" or c.state == "flagged" or c.state == "locked" then
-                local tileSprite = c.gold and "tile_gold" or ((hoverIdx == i) and "tile_hidden_hover" or "tile_hidden")
+                local isHighlighted = (hoverIdx == i) or (cam.pressedCell == i)
+                local tileSprite = c.gold and "tile_gold" or (isHighlighted and "tile_hidden_hover" or "tile_hidden")
                 if not drawSprite(vg, tileSprite, dx, dy, drawSz, drawSz, 1.0) then
                     nvgBeginPath(vg)
                     nvgRect(vg, dx + 1, dy + 1, drawSz - 2, drawSz - 2)
-                    nvgFillColor(vg, c.gold and nvgRGBA(120, 92, 36, 255) or ((hoverIdx == i) and nvgRGBA(64, 74, 108, 255) or nvgRGBA(44, 52, 80, 255)))
+                    nvgFillColor(vg, c.gold and nvgRGBA(120, 92, 36, 255) or (isHighlighted and nvgRGBA(64, 74, 108, 255) or nvgRGBA(44, 52, 80, 255)))
                     nvgFill(vg)
                 end
 
@@ -501,6 +620,63 @@ local function drawBoard(vg, session)
         nvgRect(vg, ox - 8, oy - 8, m.bw + 16, m.bh + 16)
         nvgFillPaint(vg, veil)
         nvgFill(vg)
+    end
+
+    -- Tactile press highlight, 3x3 Chord target preview & long-press-to-flag radial ring
+    if cam.pressedCell and b.cells[cam.pressedCell] and b.cells[cam.pressedCell].kind ~= "void" then
+        local pc = b.cells[cam.pressedCell]
+        local px = ox + (pc.x - 1) * tile
+        local py = oy + (pc.y - 1) * tile
+        nvgBeginPath(vg)
+        nvgRect(vg, px + 1, py + 1, tile - 2, tile - 2)
+        nvgStrokeWidth(vg, 2.5)
+        nvgStrokeColor(vg, nvgRGBA(248, 212, 112, 235))
+        nvgStroke(vg)
+
+        -- Pressing a revealed number previews its unflagged hidden neighbors (Chord preview)
+        if pc.state == "revealed" and pc.kind == "number" and pc.number > 0 then
+            for _, nb in ipairs(b.neighbors[cam.pressedCell]) do
+                local nc = b.cells[nb]
+                if nc and nc.state == "hidden" and nc.kind ~= "void" then
+                    local nx = ox + (nc.x - 1) * tile
+                    local ny = oy + (nc.y - 1) * tile
+                    nvgBeginPath(vg)
+                    nvgRect(vg, nx + 2, ny + 2, tile - 4, tile - 4)
+                    nvgFillColor(vg, nvgRGBA(248, 202, 92, 58))
+                    nvgFill(vg)
+                    nvgStrokeWidth(vg, 1.5)
+                    nvgStrokeColor(vg, nvgRGBA(248, 202, 92, 190))
+                    nvgStroke(vg)
+                end
+            end
+        end
+
+        if cam.holdRatio > 0.20 and (pc.state == "hidden" or pc.state == "flagged") then
+            local prog = math.max(0, math.min(1, (cam.holdRatio - 0.20) / 0.80))
+            local rcx, rcy = px + tile * 0.5, py + tile * 0.5
+            local rad = tile * 0.52
+            nvgBeginPath(vg)
+            nvgArc(vg, rcx, rcy, rad, -math.pi * 0.5, -math.pi * 0.5 + math.pi * 2 * prog, NVG_CW or 2)
+            nvgStrokeWidth(vg, 3.5)
+            nvgStrokeColor(vg, session.flagMode and nvgRGBA(62, 214, 178, 240) or nvgRGBA(235, 77, 85, 245))
+            nvgStroke(vg)
+        end
+    end
+
+    -- Off-screen board scroll edge indicators (critical for large Floor 3-4 boards on phones)
+    local safe = m.safe
+    local edgeCol = nvgRGBA(236, 192, 98, 155)
+    if ox < safe.x - 4 then
+        nvgBeginPath(vg) nvgRect(vg, safe.x, safe.cy - 24, 4, 48) nvgFillColor(vg, edgeCol) nvgFill(vg)
+    end
+    if ox + m.bw > safe.x + safe.w + 4 then
+        nvgBeginPath(vg) nvgRect(vg, safe.x + safe.w - 4, safe.cy - 24, 4, 48) nvgFillColor(vg, edgeCol) nvgFill(vg)
+    end
+    if oy < safe.y - 4 then
+        nvgBeginPath(vg) nvgRect(vg, safe.cx - 24, safe.y, 48, 4) nvgFillColor(vg, edgeCol) nvgFill(vg)
+    end
+    if oy + m.bh > safe.y + safe.h + 4 then
+        nvgBeginPath(vg) nvgRect(vg, safe.cx - 24, safe.y + safe.h - 4, 48, 4) nvgFillColor(vg, edgeCol) nvgFill(vg)
     end
 
     -- Floating popups (+3G, -1HP)

@@ -86,6 +86,7 @@ function HUD:ModalShell(title, subtitle, bodyChildren, footerChildren, maxW)
     local scrollBody = UI.ScrollView{
         width = "100%",
         flexGrow = 1,
+        flexBasis = 0,
         flexShrink = 1,
         minHeight = 0,
         children = {
@@ -117,6 +118,7 @@ function HUD:ModalShell(title, subtitle, bodyChildren, footerChildren, maxW)
         backgroundColor = { 6, 8, 16, 185 },
         alignItems = "center", justifyContent = "center",
         padding = 10,
+        pointerEvents = "auto",
         children = { card },
     }
 end
@@ -220,19 +222,46 @@ end
 -- ===== 2. ACTIVE HUD (MAP & BOARD OVERLAY) =====
 function HUD:BuildPlayHUD()
     local s = self.session
-    local vw, vh = View.GetViewport()
-    local compact = math.min(vw, vh) < 600
     local safe = View.GetSafeRect()
+    local compact = safe.touch
+    local landscapePhone = safe.landscapePhone
     self.liveLabels = {}
 
-    local floorTitle = s.map and ("第" .. s.floor .. "层·" .. s.map.info.name) or "暗影地牢"
+    local floorTitle = s.map and (compact and ("F" .. s.floor .. "·" .. s.map.info.name) or ("第" .. s.floor .. "层·" .. s.map.info.name)) or "暗影地牢"
     local heartStr = heartsSummaryText(s)
-    local topRow1 = T.Row({
+
+    local topRow1Items = {
         T.Badge(floorTitle, s.map and s.map.info.accent or T.C.gold),
         T.Badge(heartStr, T.C.red),
-        T.Badge("金 " .. s.gold, T.C.gold),
-        T.Badge("钥 " .. s.keys, T.C.blue),
-    }, { width = "100%", gap = 6, flexWrap = "wrap" })
+        T.Badge("金" .. s.gold, T.C.gold),
+    }
+    if (s.keys or 0) > 0 or not compact then
+        topRow1Items[#topRow1Items + 1] = T.Badge("钥" .. s.keys, T.C.blue)
+    end
+    local pauseMini = UI.Button{
+        id = "btn_board_pause",
+        text = "菜单",
+        width = compact and 48 or 56,
+        height = landscapePhone and 24 or 28,
+        minHeight = landscapePhone and 24 or 28,
+        fontSize = 11,
+        borderRadius = 0,
+        borderWidth = 1,
+        backgroundColor = T.C.raised,
+        hoverBackgroundColor = { 42, 50, 78, 255 },
+        textColor = T.C.paper,
+        borderColor = T.C.line,
+        onClick = function()
+            s.prevState = s.state
+            s.state = "paused"
+            s:PushSfx("ui_click")
+            s:BumpUI()
+        end,
+    }
+    local topRow1 = T.Row({
+        T.Row(topRow1Items, { flexGrow = 1, flexBasis = 0, gap = compact and 4 or 6, flexWrap = "wrap" }),
+        pauseMini,
+    }, { width = "100%", gap = 6, justifyContent = "space-between", alignItems = "center" })
 
     local topRows = { topRow1 }
 
@@ -243,36 +272,39 @@ function HUD:BuildPlayHUD()
         local clkTxt = blinded and "击 ??" or ("击 " .. b.clicks)
         local timeTxt = blinded and "时 ??" or string.format("时 %ds", math.floor(b.timer))
 
-        local mineLbl = T.Label(mineTxt, 12, T.C.paper, "center", "lbl_mines")
-        local clkLbl = T.Label(clkTxt, 12, T.C.muted, "center", "lbl_clicks")
-        local timeLbl = T.Label(timeTxt, 12, T.C.muted, "center", "lbl_timer")
+        local mineLbl = T.Label(mineTxt, landscapePhone and 11 or 12, T.C.paper, "center", "lbl_mines")
+        local clkLbl = T.Label(clkTxt, landscapePhone and 11 or 12, T.C.muted, "center", "lbl_clicks")
+        local timeLbl = T.Label(timeTxt, landscapePhone and 11 or 12, T.C.muted, "center", "lbl_timer")
         self.liveLabels = { mines = mineLbl, clicks = clkLbl, timer = timeLbl }
 
         local row2Items = {
-            UI.Panel{ paddingHorizontal = 8, paddingVertical = 3, borderWidth = 1, borderColor = T.C.red, backgroundColor = T.C.ink, children = { mineLbl } },
-            UI.Panel{ paddingHorizontal = 8, paddingVertical = 3, borderWidth = 1, borderColor = T.C.line, backgroundColor = T.C.ink, children = { clkLbl } },
-            UI.Panel{ paddingHorizontal = 8, paddingVertical = 3, borderWidth = 1, borderColor = T.C.line, backgroundColor = T.C.ink, children = { timeLbl } },
+            UI.Panel{ paddingHorizontal = 6, paddingVertical = 2, borderWidth = 1, borderColor = T.C.red, backgroundColor = T.C.ink, children = { mineLbl } },
+            UI.Panel{ paddingHorizontal = 6, paddingVertical = 2, borderWidth = 1, borderColor = T.C.line, backgroundColor = T.C.ink, children = { clkLbl } },
+            UI.Panel{ paddingHorizontal = 6, paddingVertical = 2, borderWidth = 1, borderColor = T.C.line, backgroundColor = T.C.ink, children = { timeLbl } },
         }
         if b.roomType == "challenge" and b.challengeType then
             row2Items[#row2Items + 1] = T.Badge(challengeName(b.challengeType), T.C.gold)
         elseif b.curseCount > 0 then
             row2Items[#row2Items + 1] = T.Badge("诅咒×" .. b.curseCount, { 182, 134, 248, 255 })
+        elseif compact and not b.firstClickDone and not landscapePhone then
+            row2Items[#row2Items + 1] = T.Label("长按插旗·拖拽平移", 11, T.C.muted)
         end
-        topRows[#topRows + 1] = T.Row(row2Items, { width = "100%", gap = 6, flexWrap = "wrap" })
-    else
+        topRows[#topRows + 1] = T.Row(row2Items, { width = "100%", gap = 5, flexWrap = "wrap" })
+    elseif not landscapePhone then
         local curseCnt = s:TotalActiveCurses()
-        local hint = (s.map and s.map.bossDefeated) and "守卫已破！可点击下方进入下一层" or "点击发光房间探索（拖拽可平移地图）"
+        local hint = (s.map and s.map.bossDefeated) and "守卫已破！点击下方进入下一层" or "点发光房间探索 · 拖拽平移"
         topRows[#topRows + 1] = T.Row({
-            T.Label(hint, 12, (s.map and s.map.bossDefeated) and T.C.jade or T.C.muted),
+            T.Label(hint, 11, (s.map and s.map.bossDefeated) and T.C.jade or T.C.muted),
             curseCnt > 0 and T.Badge("诅咒×" .. curseCnt, { 182, 134, 248, 255 }) or nil,
-        }, { width = "100%", gap = 8, justifyContent = "space-between" })
+        }, { width = "100%", gap = 6, justifyContent = "space-between" })
     end
 
     local topBar = UI.Panel{
         width = "100%",
-        paddingHorizontal = 10, paddingVertical = 6,
-        gap = 5,
-        backgroundColor = { 11, 14, 24, 232 },
+        paddingHorizontal = compact and 6 or 10,
+        paddingVertical = landscapePhone and 3 or (compact and 4 or 6),
+        gap = landscapePhone and 3 or 4,
+        backgroundColor = { 11, 14, 24, 234 },
         borderBottomWidth = 2, borderColor = T.C.line,
         pointerEvents = "auto",
         children = topRows,
@@ -293,12 +325,12 @@ function HUD:BuildPlayHUD()
         width = "100%",
         flexGrow = 1, flexBasis = 0,
         alignItems = "center", justifyContent = "flex-start",
-        paddingTop = 8, gap = 4,
+        paddingTop = 6, gap = 4,
         pointerEvents = "none",
         children = toastNodes,
     }
 
-    -- Bottom action bar
+    -- Thumb-zone Bottom Action Bar (single crisp row on mobile phones + full zoom controls on desktop)
     local art = Items.Artifacts[s.artifact]
     local maxC = s:ArtifactMaxCharge()
     local artReady = (s.artifactCharge >= maxC)
@@ -306,53 +338,80 @@ function HUD:BuildPlayHUD()
 
     local bottomButtons = {}
     if s.state == "board" then
-        bottomButtons[#bottomButtons + 1] = T.Button(s.flagMode and "🚩 插旗模式" or "⛏ 翻开模式", function()
+        local modeBtn = T.Button(s.flagMode and "🚩 插旗" or "⛏ 翻开", function()
             s.flagMode = not s.flagMode
             s:PushSfx("ui_click")
             s:BumpUI()
-        end, compact and 112 or 132, "btn_flag_mode", s.flagMode and "primary" or "default")
+        end, compact and 88 or 124, "btn_flag_mode", s.flagMode and "primary" or "default")
+        if compact then modeBtn:SetStyle({ flexGrow = 1, flexBasis = 0 }) end
+        bottomButtons[#bottomButtons + 1] = modeBtn
 
-        bottomButtons[#bottomButtons + 1] = T.Button(artText, function()
+        local artBtn = T.Button(artText, function()
             local ok, err = s:ActivateArtifact()
             if not ok and err then s:Toast(err, T.C.muted) end
-        end, compact and 112 or 138, "btn_artifact", artReady and "primary" or "default")
+        end, compact and 104 or 138, "btn_artifact", artReady and "primary" or "default")
+        if compact then artBtn:SetStyle({ flexGrow = 1.2, flexBasis = 0 }) end
+        bottomButtons[#bottomButtons + 1] = artBtn
 
-        bottomButtons[#bottomButtons + 1] = T.Button("-", function() View.ZoomBy(-0.2) end, 40, "btn_zout")
-        bottomButtons[#bottomButtons + 1] = T.Button("+", function() View.ZoomBy(0.2) end, 40, "btn_zin")
-        bottomButtons[#bottomButtons + 1] = T.Button("遗物(" .. #s.relics .. ")", function()
-            self.relicDrawerOpen = not self.relicDrawerOpen
-            s:PushSfx("ui_click")
-            s:BumpUI()
-        end, compact and 78 or 96, "btn_relics")
+        if compact then
+            bottomButtons[#bottomButtons + 1] = T.Button("居中", function()
+                View.ResetCamera()
+                s:PushSfx("ui_click")
+            end, 56, "btn_center")
+            bottomButtons[#bottomButtons + 1] = T.Button("缩放", function()
+                local z = View.CycleZoom()
+                s:PushSfx("ui_click")
+                s:Toast(string.format("视角缩放：%.0f%%", z * 100), T.C.blue)
+            end, 56, "btn_zcycle")
+            bottomButtons[#bottomButtons + 1] = T.Button("包" .. #s.relics, function()
+                self.relicDrawerOpen = not self.relicDrawerOpen
+                s:PushSfx("ui_click")
+                s:BumpUI()
+            end, 56, "btn_relics")
+        else
+            bottomButtons[#bottomButtons + 1] = T.Button("-", function() View.ZoomBy(-0.2) end, 40, "btn_zout")
+            bottomButtons[#bottomButtons + 1] = T.Button("居中", function() View.ResetCamera() end, 62, "btn_center")
+            bottomButtons[#bottomButtons + 1] = T.Button("+", function() View.ZoomBy(0.2) end, 40, "btn_zin")
+            bottomButtons[#bottomButtons + 1] = T.Button("遗物(" .. #s.relics .. ")", function()
+                self.relicDrawerOpen = not self.relicDrawerOpen
+                s:PushSfx("ui_click")
+                s:BumpUI()
+            end, 96, "btn_relics")
+        end
     else
         if s.map and s.map.bossDefeated then
-            bottomButtons[#bottomButtons + 1] = T.Button("前往第 " .. (s.floor + 1) .. " 层 ▶", function()
+            local nxtBtn = T.Button("下层 F" .. (s.floor + 1) .. " ▶", function()
                 s:PushSfx("boss_win", "medium")
                 s:DescendNextFloor()
-            end, compact and 146 or 178, "btn_next_floor", "primary")
+            end, compact and 112 or 168, "btn_next_floor", "primary")
+            if compact then nxtBtn:SetStyle({ flexGrow = 1.1, flexBasis = 0 }) end
+            bottomButtons[#bottomButtons + 1] = nxtBtn
         end
-        bottomButtons[#bottomButtons + 1] = T.Button("遗物/祝福(" .. #s.relics .. ")", function()
+        local bagBtn = T.Button(compact and ("遗物(" .. #s.relics .. ")") or ("遗物/祝福(" .. #s.relics .. ")"), function()
             self.relicDrawerOpen = not self.relicDrawerOpen
             s:PushSfx("ui_click")
             s:BumpUI()
-        end, compact and 116 or 140, "btn_relics")
-        bottomButtons[#bottomButtons + 1] = T.Button("居中", function() View.ResetCamera() end, 64, "btn_center")
+        end, compact and 96 or 140, "btn_relics")
+        if compact then bagBtn:SetStyle({ flexGrow = 1, flexBasis = 0 }) end
+        bottomButtons[#bottomButtons + 1] = bagBtn
+        bottomButtons[#bottomButtons + 1] = T.Button("居中", function() View.ResetCamera() s:PushSfx("ui_click") end, 60, "btn_center")
         bottomButtons[#bottomButtons + 1] = T.Button("菜单", function()
             s.prevState = s.state
             s.state = "paused"
             s:PushSfx("ui_click")
             s:BumpUI()
-        end, 68, "btn_pause")
+        end, 62, "btn_pause")
     end
 
     local bottomBar = UI.Panel{
         width = "100%",
-        paddingHorizontal = 8, paddingVertical = 6,
-        backgroundColor = { 11, 14, 24, 236 },
+        paddingHorizontal = compact and 6 or 8,
+        paddingVertical = landscapePhone and 4 or 6,
+        backgroundColor = { 11, 14, 24, 238 },
         borderTopWidth = 2, borderColor = T.C.line,
         pointerEvents = "auto",
         children = {
-            T.Row(bottomButtons, { width = "100%", gap = 6, justifyContent = "center", flexWrap = "wrap" }),
+            T.Row(bottomButtons, { width = "100%", gap = compact and 5 or 6, justifyContent = "center", flexWrap = compact and "nowrap" or "wrap" }),
         },
     }
 
@@ -402,7 +461,7 @@ function HUD:BuildPlayHUD()
 
     return UI.Panel{
         width = "100%", height = "100%",
-        pointerEvents = "none",
+        pointerEvents = "box-none",
         children = rootChildren,
     }
 end
@@ -779,7 +838,7 @@ end
 function HUD:BuildTutorial()
     local s = self.session
     local pages = {
-        { t = "1/4 · 零猜解扫雷与三动词", b = "每个房间都是经逻辑求解器校验的【零猜解】扫雷棋盘，首次点击必定安全！\n\n• 翻开：左键或点击格子。\n• 插旗：右键或点击底部【插旗模式】按钮切换。\n• 和弦 (Chord)：点击已翻开且周围旗数=数字的格子，一键掀开周围全部安全格！" },
+        { t = "1/4 · 零猜解扫雷与手机手势", b = "每个房间都是经逻辑求解器校验的【零猜解】扫雷棋盘，首次点击必定安全！\n\n• 轻点翻开 / 和弦：点已翻开且周围旗数=数字的格子一键和弦掀开！\n• 长按 0.3 秒直接插旗：无需切换模式，按住出现光环即刻震动插旗（滑出格子可防误触取消）！\n• 单指拖拽平移大棋盘，双指捏合或点击底部【缩放/居中】自由调整视角。" },
         { t = "2/4 · 4 项评价与挑战托管", b = "每清空一个房间按 4 项评价发放额外金币：\n• 效率 (1~3G)：控制总点击数接近 3BV。\n• 速度 (1~3G)：限时内快速破阵。\n• 无伤 (3G)：全程不损血。\n• 无旗 (3G)：全程不插旗。\n\n挑战房中的金币格会先托管，达成对应条件后连同遗物三选一一并兑现！" },
         { t = "3/4 · 多心伤害链与特殊房间", b = "踩雷会按固定顺序抵伤：\n护盾 → 暗影心(碎裂中咒) → 黄金心(碎裂扣金) → 蓝魂心 → 红心。\n\n探索地牢地图的商店、血之契约店、暗影祭坛、篝火、铁匠铺、地窖、金库与宝箱，构筑强力遗物与神器连招！" },
         { t = "4/4 · 4 层深渊与奖杯调优", b = "击败第 4 层【深渊核心】守卫即可凯旋并赢得奖杯！通关后还可继续挑战【无尽模式 Floor 5+】。\n\n使用奖杯可在图鉴中对任意遗物微调 -3..+3 出现权重，定制你的专属卡池！" },

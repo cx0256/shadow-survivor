@@ -41,6 +41,7 @@ local function applyWarpedShape(w, h, shape, cells)
             end
             if void then
                 cells[idx].kind = "void"
+                cells[idx].state = "void"
                 carved = carved + 1
             end
         end
@@ -207,10 +208,12 @@ function Board.New(opts)
         for _, idx in ipairs(candidates) do
             if removed >= targetRemove then break end
             b.cells[idx].kind = "void"
+            b.cells[idx].state = "void"
             if isActiveConnected(b) then
                 removed = removed + 1
             else
                 b.cells[idx].kind = "number"
+                b.cells[idx].state = "hidden"
             end
         end
     end

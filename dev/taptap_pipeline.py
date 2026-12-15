@@ -168,6 +168,9 @@ def cmd_validate(args: argparse.Namespace) -> int:
     suites = [
         ("qa/SweeperCoreRules.lua", 390, 844),
         ("qa/SweeperSystemsRules.lua", 390, 844),
+        ("qa/SweeperMobileRules.lua", 390, 844),
+        ("qa/SweeperMobileRules.lua", 360, 780),
+        ("qa/SweeperMobileRules.lua", 568, 320),
         ("qa/SweeperUIRules.lua", 390, 844),
         ("qa/SweeperUIRules.lua", 568, 320),
         ("qa/SweeperUIRules.lua", 1920, 1080),

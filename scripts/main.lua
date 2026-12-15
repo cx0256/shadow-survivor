@@ -23,7 +23,8 @@ DungeonApp = {
 local vg = nil
 local hud = nil
 
--- Unified mouse & touch gesture state (tap vs drag-pan threshold = 14px)
+-- Unified mouse & mobile touch gesture state:
+-- 14px tap-vs-drag threshold, 0.30s long-press-to-flag, slide-out cancel, flick inertia & 2-finger pinch.
 local pointer = {
     down = false,
     button = 0,
@@ -31,11 +32,20 @@ local pointer = {
     startY = 0,
     lastX = 0,
     lastY = 0,
+    velX = 0,
+    velY = 0,
     dragged = false,
-    touchId = -1,
-    lastTouchTime = -10,
+    holdTime = 0,
+    longPressFired = false,
+    pressedCell = nil,
+    pressedRoom = nil,
+    pinching = false,
+    pinchDist = 0,
+    pinchMidX = 0,
+    pinchMidY = 0,
 }
 local DRAG_THRESHOLD = 14
+local LONG_PRESS_SEC = 0.30
 
 local function SaveProfile(dt)
     local s = DungeonApp.session
@@ -73,7 +83,11 @@ local function handlePrimaryTap(sx, sy, isRightClick)
     elseif s.state == "board" then
         local cellIdx = View.PickBoardCell(s, sx, sy)
         if cellIdx then
-            if isRightClick or s.flagMode then
+            local cell = s.board and s.board.cells[cellIdx]
+            -- Mobile ergonomic smart-chord: tapping an already-revealed number ALWAYS chords, even in Flag mode!
+            if cell and cell.state == "revealed" and cell.kind == "number" and cell.number > 0 then
+                s:BoardChord(cellIdx)
+            elseif isRightClick or s.flagMode then
                 s:BoardFlag(cellIdx)
             else
                 s:BoardReveal(cellIdx)
@@ -167,65 +181,214 @@ function Stop()
     if vg then nvgDelete(vg) vg = nil end
 end
 
+local function clearPointer()
+    pointer.down = false
+    pointer.dragged = false
+    pointer.holdTime = 0
+    pointer.longPressFired = false
+    pointer.pressedCell = nil
+    pointer.pressedRoom = nil
+    pointer.velX = 0
+    pointer.velY = 0
+    View.SetPressState(nil, nil, 0)
+end
+
 function HandleSweeperFocus(_eventType, eventData)
     if eventData["Focus"]:GetBool() then return end
-    pointer.down = false
-    pointer.touchId = -1
+    clearPointer()
+    pointer.pinching = false
     if DungeonApp.session and not DungeonApp.testing then
         DungeonApp.session:SaveMidRun()
         SaveProfile()
     end
 end
 
-function HandleSweeperMouseDown(_eventType, eventData)
+-- Unified Press / Move / Release / Hold / Pinch handlers (also callable from headless mobile QA)
+function DungeonApp.Press(sx, sy, btn)
     local s = DungeonApp.session
-    if s and (s.time - pointer.lastTouchTime) < 0.45 then return end
+    if not s or pointer.pinching then return false end
+    View.SetPointer(sx, sy)
+    if hud and hud:IsPointerOverUI(sx, sy) then return false end
+    View.SetVelocity(0, 0)
+    pointer.down = true
+    pointer.button = btn or MOUSEB_LEFT
+    pointer.startX, pointer.startY = sx, sy
+    pointer.lastX, pointer.lastY = sx, sy
+    pointer.velX, pointer.velY = 0, 0
+    pointer.dragged = false
+    pointer.holdTime = 0
+    pointer.longPressFired = false
+    local pCell = (s.state == "board") and View.PickBoardCell(s, sx, sy) or nil
+    if pCell and s.board and s.board.cells[pCell] and s.board.cells[pCell].kind == "void" then
+        pCell = nil
+    end
+    pointer.pressedCell = pCell
+    pointer.pressedRoom = (s.state == "map") and View.PickMapRoom(s, sx, sy) or nil
+    View.SetPressState(pointer.pressedCell, pointer.pressedRoom, 0)
+    return true
+end
+
+function DungeonApp.Move(sx, sy, dt)
+    local s = DungeonApp.session
+    View.SetPointer(sx, sy)
+    if not pointer.down or pointer.pinching then return end
+    local dx, dy = sx - pointer.lastX, sy - pointer.lastY
+    pointer.lastX, pointer.lastY = sx, sy
+    local stepDt = math.max(0.008, dt or 0.016)
+    pointer.velX = pointer.velX * 0.45 + (dx / stepDt) * 0.55
+    pointer.velY = pointer.velY * 0.45 + (dy / stepDt) * 0.55
+
+    if not pointer.dragged then
+        local dist = math.sqrt((sx - pointer.startX) ^ 2 + (sy - pointer.startY) ^ 2)
+        if dist >= DRAG_THRESHOLD then
+            pointer.dragged = true
+            pointer.pressedCell = nil
+            pointer.pressedRoom = nil
+            View.SetPressState(nil, nil, 0)
+        elseif s then
+            -- Slide-out preview cancel: if finger drifts off pressed tile/room, cancel highlight cleanly
+            if s.state == "board" and pointer.pressedCell then
+                if View.PickBoardCell(s, sx, sy) ~= pointer.pressedCell then
+                    pointer.pressedCell = nil
+                    View.SetPressState(nil, nil, 0)
+                end
+            elseif s.state == "map" and pointer.pressedRoom then
+                if View.PickMapRoom(s, sx, sy) ~= pointer.pressedRoom then
+                    pointer.pressedRoom = nil
+                    View.SetPressState(nil, nil, 0)
+                end
+            end
+        end
+    end
+    if pointer.dragged or pointer.button == MOUSEB_MIDDLE then
+        View.PanBy(dx, dy)
+    end
+end
+
+function DungeonApp.Release(sx, sy, btn)
+    local s = DungeonApp.session
+    local wasDown = pointer.down
+    local wasDragged = pointer.dragged
+    local wasLong = pointer.longPressFired
+    local pCell = pointer.pressedCell
+    local pRoom = pointer.pressedRoom
+    local vx, vy = pointer.velX, pointer.velY
+    clearPointer()
+
+    if not wasDown or pointer.pinching then return false end
+    if wasDragged then
+        View.SetVelocity(vx, vy)
+        return false
+    end
+    if wasLong or not s then return false end
+    if hud and hud:IsPointerOverUI(sx, sy) then return false end
+
+    -- Anti-mistap verification: release must land on the same tile/room that was pressed!
+    if s.state == "board" then
+        local upCell = View.PickBoardCell(s, sx, sy)
+        if not upCell or (pCell and upCell ~= pCell) then return false end
+    elseif s.state == "map" then
+        local upRoom = View.PickMapRoom(s, sx, sy)
+        if not upRoom or (pRoom and upRoom ~= pRoom) then return false end
+    end
+
+    btn = btn or MOUSEB_LEFT
+    if btn == MOUSEB_LEFT then
+        handlePrimaryTap(sx, sy, false)
+        return true
+    elseif btn == MOUSEB_RIGHT then
+        handlePrimaryTap(sx, sy, true)
+        return true
+    end
+    return false
+end
+
+function DungeonApp.TickHold(dt)
+    local s = DungeonApp.session
+    if not s or not pointer.down or pointer.dragged or pointer.longPressFired or pointer.pinching then return false end
+    if pointer.button ~= MOUSEB_LEFT or s.state ~= "board" or not pointer.pressedCell then return false end
+    local b = s.board
+    local cell = b and b.cells[pointer.pressedCell]
+    if not cell or cell.kind == "void" or (cell.state ~= "hidden" and cell.state ~= "flagged") then return false end
+
+    pointer.holdTime = pointer.holdTime + dt
+    View.SetPressState(pointer.pressedCell, nil, pointer.holdTime / LONG_PRESS_SEC)
+
+    if pointer.holdTime >= LONG_PRESS_SEC then
+        pointer.longPressFired = true
+        local idx = pointer.pressedCell
+        View.SetPressState(nil, nil, 0)
+        -- Long press performs the inverse action: Flag in Reveal mode, Reveal in Flag mode!
+        if s.flagMode then
+            s:BoardReveal(idx)
+        else
+            s:BoardFlag(idx)
+            s:PushSfx("flag", "medium")
+        end
+        return true
+    end
+    return false
+end
+
+function DungeonApp.Pinch(distRatio, midDx, midDy)
+    if distRatio and distRatio > 0 then
+        local zoomDelta = (distRatio - 1.0) * 1.15
+        if math.abs(zoomDelta) > 0.002 then
+            View.ZoomBy(zoomDelta)
+        end
+    end
+    if midDx and midDy then
+        View.PanBy(midDx, midDy)
+    end
+end
+
+local function pollTwoFingerPinch(s)
+    if not s or (s.state ~= "board" and s.state ~= "map") then
+        pointer.pinching = false
+        return
+    end
+    local count = input.numTouches or 0
+    if count >= 2 then
+        local t0 = input:GetTouch(0)
+        local t1 = input:GetTouch(1)
+        if t0 and t1 then
+            local x0, y0 = logicalPos(t0.position.x, t0.position.y)
+            local x1, y1 = logicalPos(t1.position.x, t1.position.y)
+            local dist = math.max(10, math.sqrt((x1 - x0) ^ 2 + (y1 - y0) ^ 2))
+            local mx, my = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+            if not pointer.pinching then
+                clearPointer()
+                pointer.pinching = true
+                pointer.pinchDist = dist
+                pointer.pinchMidX, pointer.pinchMidY = mx, my
+            else
+                DungeonApp.Pinch(dist / math.max(10, pointer.pinchDist), mx - pointer.pinchMidX, my - pointer.pinchMidY)
+                pointer.pinchDist = dist
+                pointer.pinchMidX, pointer.pinchMidY = mx, my
+            end
+        end
+    elseif pointer.pinching and count == 0 then
+        pointer.pinching = false
+    end
+end
+
+function HandleSweeperMouseDown(_eventType, eventData)
     local btn = eventData["Button"]:GetInt()
     local pos = input.mousePosition
     local sx, sy = logicalPos(pos.x, pos.y)
-    View.SetPointer(sx, sy)
-    if hud and hud:IsPointerOverUI(sx, sy) then return end
-    pointer.down = true
-    pointer.button = btn
-    pointer.startX, pointer.startY = sx, sy
-    pointer.lastX, pointer.lastY = sx, sy
-    pointer.dragged = false
+    DungeonApp.Press(sx, sy, btn)
 end
 
 function HandleSweeperMouseMove(_eventType, eventData)
-    local s = DungeonApp.session
-    if s and (s.time - pointer.lastTouchTime) < 0.45 then return end
     local sx, sy = logicalPos(eventData["X"]:GetInt(), eventData["Y"]:GetInt())
-    View.SetPointer(sx, sy)
-    if pointer.down then
-        local dx, dy = sx - pointer.lastX, sy - pointer.lastY
-        pointer.lastX, pointer.lastY = sx, sy
-        if not pointer.dragged then
-            local dist = math.sqrt((sx - pointer.startX) ^ 2 + (sy - pointer.startY) ^ 2)
-            if dist >= DRAG_THRESHOLD then pointer.dragged = true end
-        end
-        if pointer.dragged or pointer.button == MOUSEB_MIDDLE then
-            View.PanBy(dx, dy)
-        end
-    end
+    DungeonApp.Move(sx, sy, 0.016)
 end
 
 function HandleSweeperMouseUp(_eventType, eventData)
-    local s = DungeonApp.session
-    if s and (s.time - pointer.lastTouchTime) < 0.45 then return end
     local btn = eventData["Button"]:GetInt()
     local pos = input.mousePosition
     local sx, sy = logicalPos(pos.x, pos.y)
-    local wasDown = pointer.down
-    local wasDragged = pointer.dragged
-    pointer.down = false
-    pointer.dragged = false
-    if not wasDown or wasDragged then return end
-    if btn == MOUSEB_LEFT then
-        handlePrimaryTap(sx, sy, false)
-    elseif btn == MOUSEB_RIGHT then
-        handlePrimaryTap(sx, sy, true)
-    end
+    DungeonApp.Release(sx, sy, btn)
 end
 
 function HandleSweeperMouseWheel(_eventType, eventData)
@@ -235,46 +398,6 @@ function HandleSweeperMouseWheel(_eventType, eventData)
         if s and (s.state == "board" or s.state == "map") then
             View.ZoomBy(wheel > 0 and 0.16 or -0.16)
         end
-    end
-end
-
-function HandleSweeperTouchBegin(_eventType, eventData)
-    if DungeonApp.session then pointer.lastTouchTime = DungeonApp.session.time end
-    if pointer.touchId ~= -1 then return end
-    local sx, sy = logicalPos(eventData["X"]:GetInt(), eventData["Y"]:GetInt())
-    View.SetPointer(sx, sy)
-    if hud and hud:IsPointerOverUI(sx, sy) then return end
-    pointer.touchId = eventData["TouchID"]:GetInt()
-    pointer.startX, pointer.startY = sx, sy
-    pointer.lastX, pointer.lastY = sx, sy
-    pointer.dragged = false
-end
-
-function HandleSweeperTouchMove(_eventType, eventData)
-    if DungeonApp.session then pointer.lastTouchTime = DungeonApp.session.time end
-    if eventData["TouchID"]:GetInt() ~= pointer.touchId then return end
-    local sx, sy = logicalPos(eventData["X"]:GetInt(), eventData["Y"]:GetInt())
-    View.SetPointer(sx, sy)
-    local dx, dy = sx - pointer.lastX, sy - pointer.lastY
-    pointer.lastX, pointer.lastY = sx, sy
-    if not pointer.dragged then
-        local dist = math.sqrt((sx - pointer.startX) ^ 2 + (sy - pointer.startY) ^ 2)
-        if dist >= DRAG_THRESHOLD then pointer.dragged = true end
-    end
-    if pointer.dragged then
-        View.PanBy(dx, dy)
-    end
-end
-
-function HandleSweeperTouchEnd(_eventType, eventData)
-    if DungeonApp.session then pointer.lastTouchTime = DungeonApp.session.time end
-    if eventData["TouchID"]:GetInt() ~= pointer.touchId then return end
-    local sx, sy = logicalPos(eventData["X"]:GetInt(), eventData["Y"]:GetInt())
-    local wasDragged = pointer.dragged
-    pointer.touchId = -1
-    pointer.dragged = false
-    if not wasDragged then
-        handlePrimaryTap(sx, sy, false)
     end
 end
 
@@ -336,6 +459,10 @@ function HandleSweeperUpdate(_eventType, eventData)
     local dt = eventData["TimeStep"]:GetFloat()
     local s = DungeonApp.session
     if not s then return end
+
+    -- Two-finger mobile pinch-to-zoom & 0.30s long-press-to-flag
+    pollTwoFingerPinch(s)
+    DungeonApp.TickHold(dt)
 
     -- Smooth keyboard WASD/Arrow panning when on board or map
     if s.state == "board" or s.state == "map" then
